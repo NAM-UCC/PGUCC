@@ -1,7 +1,6 @@
 # Parte 1: la red y la generación automática de la base de datos
 
-> Estado: **borrador para revisión del usuario** (2026-11-16).
-> No se escribe código hasta que el usuario lo apruebe.
+> Estado: **aprobado y construido** (2026-11-16). Incrementos 1.1–1.6 hechos; falta la corrida grande.
 
 ## 1. Qué entrega la Parte 1
 

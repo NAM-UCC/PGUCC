@@ -79,3 +79,8 @@ def almacen_sesion(carpeta):
 def lector_pcap():
     from pgucc.adaptadores.pcap_dpkt import LectorPcapDpkt
     return LectorPcapDpkt()
+
+
+def repositorio():
+    from pgucc.adaptadores.repositorio import RepositorioSesiones
+    return RepositorioSesiones(DATOS)

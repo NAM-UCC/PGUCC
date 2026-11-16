@@ -180,6 +180,17 @@ class TestSenalArchivo(unittest.TestCase):
         s.detener()
         self.assertFalse(os.path.exists(os.path.join(self.raiz, C.ARCHIVO_SENAL)))
 
+    def test_detener_espera_una_muestra_posterior(self):
+        reloj = Reloj()
+        reloj.colector = self._colector((3, 4))
+        s = self._senal(reloj)
+        s.iniciar()
+        corte = reloj.t
+        s.detener()
+        with open(os.path.join(self.carpeta, C.ARCHIVO_STATS)) as f:
+            ultimas = [json.loads(l)["ts"] for l in f]
+        self.assertGreaterEqual(max(ultimas), corte)
+
     def test_sin_colector_falla_y_no_deja_senal(self):
         reloj = Reloj()
         reloj.colector = self._colector((3,))               # falta s21-eth4

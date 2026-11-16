@@ -7,6 +7,9 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc sesion --lote L --idx N [--sin-captura] [--recortar S]
     pgucc revisar-captura <carpeta>   muestreo de port stats y pcap de una sesión
     pgucc procesar <carpeta>...       maestro.csv + validacion.json (se hace solo al final de cada sesión)
+    pgucc generar [--limite L=N] [--fusionar NOMBRE]   graba los lotes (reanudable)
+    pgucc fusionar --nombre NOMBRE    dataset maestro + D1–D4 + resumen.json
+    pgucc lotes                       estado de los lotes en disco
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -73,6 +76,28 @@ def _planear(args):
     return 1 if cruzadas else 0
 
 
+def _correr(lote, p, exp, topo, origen="automatico", captura=True):
+    """Graba UNA sesión y, si salió completa y con captura, construye el
+    maestro y la valida. Devuelve {session_id, estado, validacion, carpeta}."""
+    import time
+
+    from pgucc.casos import sesion
+    sid = sesion.session_id(p, time.time())
+    piezas = composicion.piezas_sesion(lote, sid, usar_captura=captura,
+                                       topo=topo, duracion_s=p.duracion_s)
+    print("sesión {} ({} s, {} eventos, {} ataques) ...".format(
+        sid, p.duracion_s, len(p.eventos), len(p.ataques())), flush=True)
+    r = sesion.ejecutar_sesion(p, topo, meta={"session_id": sid, "origen": origen,
+                                              "experimento_sha256": exp.sha256}, **piezas)
+    print("{}: {} (lag máx {} s) -> {}".format(r.session_id, r.estado, r.lag_max_s, r.carpeta))
+    out = {"session_id": sid, "estado": r.estado, "validacion": None, "carpeta": r.carpeta}
+    if captura:
+        _imprimir_captura(r.carpeta)
+        if r.estado == sesion.COMPLETA:
+            out["validacion"] = "ok" if _procesar_una(r.carpeta) else "rechazada"
+    return out
+
+
 def _sesion(args):
     """Corre UNA sesión de un lote (con pcap + port stats salvo --sin-captura)."""
     from mininet.log import setLogLevel
@@ -87,19 +112,100 @@ def _sesion(args):
     if args.recortar:
         p = plan.recortar(p, args.recortar)
         origen = "recortada"            # la fusión la rechaza
-    sid = sesion.session_id(p, __import__("time").time())
-    piezas = composicion.piezas_sesion(args.lote, sid, usar_captura=not args.sin_captura,
-                                       topo=topo, duracion_s=p.duracion_s)
-    print("sesión {} ({} s, {} eventos, {} ataques) ...".format(
-        sid, p.duracion_s, len(p.eventos), len(p.ataques())), flush=True)
-    r = sesion.ejecutar_sesion(p, topo, meta={"session_id": sid, "origen": origen,
-                                              "experimento_sha256": exp.sha256}, **piezas)
-    print("{}: {} (lag máx {} s) -> {}".format(r.session_id, r.estado, r.lag_max_s, r.carpeta))
-    if not args.sin_captura:
-        _imprimir_captura(r.carpeta)
-        if r.estado == sesion.COMPLETA:
-            return 0 if _procesar_una(r.carpeta) else 1
-    return 0 if r.estado == sesion.COMPLETA else 1
+    r = _correr(args.lote, p, exp, topo, origen, captura=not args.sin_captura)
+    if args.sin_captura:
+        return 0 if r["estado"] == sesion.COMPLETA else 1
+    return 0 if r["validacion"] == "ok" else 1
+
+
+def _limites(valores, lotes):
+    out = {}
+    for v in valores or []:
+        nombre, _, n = v.partition("=")
+        if nombre not in lotes or not n.isdigit():
+            raise SystemExit("--limite debe ser LOTE=N con LOTE en {}: {}".format(list(lotes), v))
+        out[nombre] = int(n)
+    return out
+
+
+def _generar(args):
+    """Graba los lotes completos (reanudable) y, si se pide, los fusiona."""
+    from mininet.log import setLogLevel
+
+    from pgucc.casos import lote as L
+    from pgucc.nucleo import huella, plan
+    setLogLevel("warning")
+    exp = composicion.experimento(args.config)
+    topo = composicion.topologia(args.topologia)
+    nombres = args.lote or list(exp.lotes)
+    limites = _limites(args.limite, exp.lotes)
+    planes = {n: plan.plan_lote(exp, topo, n) for n in exp.lotes}
+    cruzadas = huella.compartidas({n: [huella.huella(p) for p in ps] for n, ps in planes.items()})
+    if cruzadas:
+        print("los lotes comparten huellas {}: revisa las semillas".format(cruzadas))
+        return 1
+    repo = composicion.repositorio()
+    t0 = __import__("time").time()
+    for n in nombres:
+        ps = planes[n][:limites[n]] if n in limites else planes[n]
+        print("== lote {}: {} sesiones de {} s".format(n, len(ps), exp.duracion_s), flush=True)
+        d = L.generar_lote(ps, exp.lotes[n], exp.sha256, repo,
+                           lambda p, n=n: _correr(n, p, exp, topo),
+                           reintentos=args.reintentos,
+                           log=lambda m: print(m, flush=True))
+        print("== lote {}: {}/{} hechos".format(n, d["hechos"], d["n_planes"]), flush=True)
+    print("generación terminada en {:.1f} min".format((__import__("time").time() - t0) / 60))
+    if args.fusionar:
+        args.nombre, args.lotes, args.forzar = args.fusionar, nombres, True
+        return _fusionar(args)
+    return 0
+
+
+def _fusionar(args):
+    import json
+
+    from pgucc.casos import fusion
+    from pgucc.nucleo.fusion import ErrorFusion
+    exp = composicion.experimento(args.config)
+    lotes = args.lotes or list(exp.lotes)
+    roles = {n: exp.lotes[n].rol for n in lotes}
+    try:
+        r = fusion.fusionar(composicion.repositorio(), args.nombre, lotes, exp.sha256, roles,
+                            forzar=args.forzar)
+    except ErrorFusion as e:
+        print("fusión: " + str(e))
+        return 1
+    print("dataset {}: {}".format(args.nombre, json.dumps(r["aceptadas_por_lote"])))
+    for sid, m in sorted(r["sesiones_rechazadas"].items()):
+        print("   rechazada {}: {}".format(sid, m))
+    print("   filas descartadas: {}".format(r["filas_descartadas"]))
+    for vista, por_lote in r["conteos"].items():
+        for lote, c in por_lote.items():
+            print("   {:8} {:13} filas {:6}  pos {:5}  neg {:6}  sesiones+ {:3} {}".format(
+                vista, lote, c["filas"], c["positivos"], c["negativos"],
+                c["sesiones_positivas"], "" if c["apta"] else "  AVISO: " + c["aviso"]))
+    return 0
+
+
+def _lotes(args):
+    """Estado de los lotes en disco."""
+    from pgucc.casos.lote import hecho
+    from pgucc.nucleo import plan
+    exp = composicion.experimento(args.config)
+    topo = composicion.topologia(args.topologia)
+    repo = composicion.repositorio()
+    for n in exp.lotes:
+        infos = repo.infos(n)
+        ps = plan.plan_lote(exp, topo, n)
+        hechos = [p.plan_id for p in ps
+                  if hecho([i for i in infos if i.get("plan_id") == p.plan_id], exp.sha256)]
+        malas = [i for i in infos if i.get("validacion") != "ok"]
+        print("== {}: {}/{} planes hechos, {} sesiones en disco ({} no válidas)".format(
+            n, len(hechos), len(ps), len(infos), len(malas)))
+        for i in malas:
+            print("   {}  estado={} validación={}".format(i["session_id"], i.get("estado"),
+                                                       i.get("validacion")))
+    return 0
 
 
 def _imprimir_captura(carpeta):
@@ -191,6 +297,28 @@ def parser():
     se.add_argument("--config")
     se.add_argument("--topologia")
     se.set_defaults(func=_sesion)
+
+    ge = sub.add_parser("generar", help="grabar los lotes completos (reanudable)")
+    ge.add_argument("--lote", action="append", help="solo este lote (repetible)")
+    ge.add_argument("--limite", action="append", metavar="LOTE=N",
+                    help="solo los primeros N planes de LOTE (corrida corta)")
+    ge.add_argument("--reintentos", type=int, default=1)
+    ge.add_argument("--fusionar", metavar="NOMBRE", help="al terminar, fusionar en este dataset")
+    ge.add_argument("--config")
+    ge.add_argument("--topologia")
+    ge.set_defaults(func=_generar)
+
+    fu = sub.add_parser("fusionar", help="armar el dataset (maestro + D1–D4) con las sesiones válidas")
+    fu.add_argument("--nombre", required=True)
+    fu.add_argument("--lotes", nargs="+")
+    fu.add_argument("--forzar", action="store_true", help="reemplazar si ya existe")
+    fu.add_argument("--config")
+    fu.set_defaults(func=_fusionar)
+
+    lo = sub.add_parser("lotes", help="estado de los lotes en disco")
+    lo.add_argument("--config")
+    lo.add_argument("--topologia")
+    lo.set_defaults(func=_lotes)
 
     pr = sub.add_parser("procesar", help="maestro.csv + validación contra pcap de sesiones grabadas")
     pr.add_argument("carpetas", nargs="+")

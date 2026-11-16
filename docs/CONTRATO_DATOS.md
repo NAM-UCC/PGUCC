@@ -140,7 +140,32 @@ y `pps_real` es el dato a reportar (siempre metadato, nunca feature).
 
 Negativo = `label_ataque` 0. Atacante de otra familia = fuera de la vista.
 
-## Qué acepta la fusión
+## `lote.json` (`casos/lote.py`)
+
+Reflejo del disco, reescrito tras cada sesión: `lote`, `rol`, `semilla`,
+`experimento_sha256`, `n_planes`, `hechos`, `actualizado` y `sesiones`
+[{`plan_id`, `huella`, `hecho`, `intentos` [{session_id, estado, validacion,
+lag_max_s}]}]. Un plan está hecho si tiene una sesión `ok`, `automatico` y del
+mismo experimento; `pgucc generar` los salta (reanudable) y reintenta los malos
+(`--reintentos`, 1 por defecto). Se para si quedan < 2 GB libres.
+
+## Qué acepta la fusión (`nucleo/fusion.py`)
 
 `estado` completa, `origen` automatico, `defensa_activa` false, validación
-`ok`, huella no repetida, y ninguna huella compartida entre lotes.
+`ok`, mismo `experimento_sha256`, huella no repetida dentro del lote (entra la
+primera) y ninguna huella compartida entre lotes (si pasa, la fusión aborta).
+
+## Dataset: `datos/datasets/<nombre>/` (`casos/fusion.py`)
+
+- `maestro.csv` y `D1_tcp_flood.csv`, `D2_volumetrico.csv`, `D3_spoofing.csv`,
+  `D4_baja_tasa.csv`. Columnas: `lote, session_id, host, dpid, port,
+  win_inicio, win_fin, t_rel`, las 7 features (recalculadas con
+  `features.desde_fila`), `label` (solo vistas) y la verdad (`label_ataque,
+  label_victim, role, attack_type, traffic_type, transition`).
+- Solo filas útiles: sin huecos de muestreo y sin transiciones.
+- La columna `lote` separa entrenamiento de prueba final; el lote de prueba no
+  se toca al elegir el modelo.
+- `resumen.json`: sesiones aceptadas y rechazadas (con motivo), aceptadas por
+  lote, filas descartadas y `conteos[vista][lote]` = filas, positivos,
+  negativos, positivos por tipo, sesiones con positivos y `apta` (≥ 2 sesiones
+  con positivos en entrenamiento, ≥ 1 en prueba).

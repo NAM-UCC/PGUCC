@@ -6,7 +6,8 @@ port_stats.jsonl una muestra de cada puerto de borde (máx. 5 s). Si no llega,
 el colector no está corriendo o no ve la red: RuntimeError y la sesión no
 arranca (mejor eso que una sesión sin features).
 
-detener(): borra la señal (solo si sigue siendo la nuestra), espera a que el
+detener(): espera una muestra posterior al fin (para la última ventana), borra
+la señal (solo si sigue siendo la nuestra), espera a que el
 colector suelte el archivo y revisa el muestreo (criterio de 1.4).
 """
 
@@ -20,6 +21,7 @@ from pgucc.nucleo import captura as C
 ESPERA_PRIMERA_S = 5.0
 MARGEN_EXPIRA_S = 120.0
 ESPERA_CIERRE_S = 0.5
+ESPERA_ULTIMA_S = 3.0       # una muestra más allá del fin, para la última ventana
 
 
 class SenalColectorArchivo:
@@ -68,6 +70,7 @@ class SenalColectorArchivo:
     def detener(self):
         if self._resumen is not None:
             return self._resumen
+        self._esperar_ultima()
         try:
             with open(self.ruta_senal) as f:
                 nuestra = json.load(f).get("session_id") == self.sid
@@ -81,6 +84,19 @@ class SenalColectorArchivo:
         r["lineas"] = len(lineas)
         self._resumen = {"port_stats": r}
         return self._resumen
+
+    def _esperar_ultima(self):
+        """Sin una muestra POSTERIOR al fin no se puede interpolar la última
+        ventana (pasaba en ~1 de 6 sesiones: 149 ventanas en vez de 150)."""
+        if self._inicio is None:
+            return
+        corte = self._reloj()
+        fin = corte + ESPERA_ULTIMA_S
+        while self._reloj() < fin:
+            tras = {(x["dpid"], x["port"]) for x in self._lineas() if x["ts"] >= corte}
+            if set(self.bordes) <= tras:
+                return
+            self._dormir(0.1)
 
     def _lineas(self):
         out = []

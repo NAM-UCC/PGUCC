@@ -26,6 +26,12 @@ docker compose exec mininet pgucc sesion --lote prueba --idx 1 [--sin-captura] [
 docker compose exec mininet pgucc revisar-captura datos/lotes/prueba/sesiones/<id>
 docker compose exec mininet pgucc procesar datos/lotes/prueba/sesiones/<id>   # maestro + validación
 
+# generar el dataset (reanudable: relanzar sigue por lo que falta)
+docker compose exec mininet pgucc generar --fusionar dataset-v1          # todo (~3,5 h)
+docker compose exec mininet pgucc generar --limite entrenamiento=4 --limite prueba=2 --fusionar corta
+docker compose exec mininet pgucc lotes                                  # estado en disco
+docker compose exec mininet pgucc fusionar --nombre dataset-v1 --forzar  # rehacer la fusión
+
 ./lab test          # pruebas puras en el host
 ./lab test-docker   # las mismas en Python 3.10 (mininet) y 3.8 (controller)
 # integración (con ./lab up):
@@ -55,4 +61,4 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 1.3 Sesión en vivo + vigilante | ✅ |
 | 1.4 Captura (tcpdump + colector Ryu) | ✅ |
 | 1.5 Maestro + validación pcap + tasa real | ✅ |
-| 1.6 Lotes + fusión | ⏳ |
+| 1.6 Lotes + fusión | ✅ |
