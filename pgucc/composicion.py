@@ -10,6 +10,7 @@ import os
 from pgucc.adaptadores import yaml_archivo
 
 TOPOLOGIA = os.environ.get("PGUCC_TOPOLOGIA", "red/topologia_12.yaml")
+EXPERIMENTO = os.environ.get("PGUCC_EXPERIMENTO", "config/experimento.yaml")
 CONTROLADOR = os.environ.get("PGUCC_CONTROLADOR", "controller")
 
 
@@ -20,3 +21,7 @@ def topologia(ruta=None):
 def red(ruta_topologia=None, controlador=None):
     from pgucc.adaptadores.mininet_red import RedMininet
     return RedMininet(topologia(ruta_topologia), controlador or CONTROLADOR)
+
+
+def experimento(ruta=None):
+    return yaml_archivo.cargar_experimento(ruta or EXPERIMENTO)

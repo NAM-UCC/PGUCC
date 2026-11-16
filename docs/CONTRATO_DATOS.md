@@ -1,0 +1,90 @@
+# Contrato de datos
+
+> Fuente única de verdad sobre los archivos que se pasan las piezas. Si algo
+> cambia, se cambia aquí primero. Viene de proyecto-grado
+> (`CONTRATO_GENERADOR_CAPTURA.md`, aprobado 2026-10-29) con los cambios de PGUCC.
+
+**Regla de oro:** la etiqueta la decide solo el generador, a partir de sus
+propios procesos (`nucleo/etiquetas.py`). Nadie la calcula desde el tráfico.
+El pcap solo sirve para **rechazar** sesiones, nunca para corregir etiquetas.
+
+## Carpetas
+
+```
+datos/lotes/<lote>/sesiones/<session_id>/
+  plan.json          generador   lo que se pensaba hacer (+ huella)
+  etiquetas.jsonl    generador   lo que pasó de verdad (cambios de estado)
+  sesion.json        generador   metadatos y estado final
+  port_stats.jsonl   colector    contadores OpenFlow crudos
+  pcap/<iface>.pcap  tcpdump     un pcap por puerto de borde (snaplen 96)
+  captura.json       grabador    estado de la grabación
+  maestro.csv        maestro     una fila por (ventana de 2 s, puerto de borde)
+  validacion.json    validar     ok | rechazada + motivos + pps_real por evento
+```
+
+`session_id` = `<plan_id>-<AAAAMMDD-HHMMSS>`, p. ej. `entrenamiento-007-20261117-021500`.
+
+## `plan.json` (`nucleo/plan.py`)
+
+`plan_id`, `lote`, `idx`, `semilla_sesion`, `duracion_s`, `calentamiento_s`,
+`sin_ataque`, `roles` {host: victim|attacker|legit|idle}, `servidores`
+[{host, servidor, puerto, cmd}], `eventos` [{evento_id, kind
+(attack|normal|flash_crowd), sources, targets, inicio_s, fin_s, cmd,
+attack_type, traffic_type, rate_pps, puerto, params}] y `huella`.
+
+- `huella` = sha256 del plan sin `plan_id`, `lote`, `idx`, `semilla_sesion`
+  (`nucleo/huella.py`).
+- Los ataques no se solapan; cada tipo aparece en ≥ `min_sesiones_por_tipo`
+  sesiones de su lote.
+
+## `etiquetas.jsonl` (`nucleo/etiquetas.py`)
+
+Una línea por **cambio de estado** de un host. Estado en t = última línea con
+`ts <= t`. Hay una línea inicial y una final por host.
+
+| Campo | Valores |
+|---|---|
+| `ts` | `time.time()` del cambio real |
+| `host` | `h1` … `h12` |
+| `role` | `attacker` > `victim` > `legit` > rol base |
+| `label_ataque`, `label_victim` | 0/1 |
+| `attack_type` | tipo del catálogo, o null (la víctima lleva null) |
+| `traffic_type` | `http`, `iperf_tcp`, `iperf_udp`, `ping`, `flash_crowd`, o null |
+| `rate_pps` | tasa nominal; **metadato, nunca feature** |
+| `pid`, `evento_id` | proceso y evento responsables |
+| `motivo` | `inicio_sesion`, `inicio_programado`, `fin_programado`, `proceso_murio`, `fallo_arranque`, `fin_sesion` |
+
+## `sesion.json`
+
+`session_id`, `plan_id`, `lote`, `huella`, `origen` (`automatico` |
+`escenario`), `defensa_activa`, `experimento_sha256`, `inicio_ts`, `fin_ts`,
+`estado` (`completa` | `interrumpida` | `fallida` | `anomala`), `lag_max_s`,
+`hosts` {host: {ip, mac, dpid, port, iface}}.
+
+## `maestro.csv` (`nucleo/ventanas.py`)
+
+`session_id, host, dpid, port, iface, win_inicio, win_fin, d_rx_pkts,
+d_rx_bytes, d_tx_pkts, d_tx_bytes`, las 7 features de `nucleo/features.py`
+(`rx_pps, tx_pps, rx_Bps, tx_Bps, rx_bytes_por_pkt, tx_bytes_por_pkt,
+ratio_tx_rx_pkts`) y `label_ataque, label_victim, role, attack_type,
+traffic_type, transition, muestreo_ok`.
+
+- rx del puerto del switch = lo que **envía** el host.
+- Ventana de 2 s; `label_*` = 1 si hay cualquier solape; `transition` = 1 si
+  cambia dentro; `muestreo_ok` = 0 si el hueco entre muestras pasa de 3 s.
+
+## Vistas (`nucleo/vistas.py`)
+
+| Vista | Positivos |
+|---|---|
+| D1 `tcp_flood` | syn_flood, ack_flood, synack_flood |
+| D2 `volumetrico` | udp_flood, icmp_flood |
+| D3 `spoofing` | syn_flood_spoofed |
+| D4 `baja_tasa` | syn_low_rate |
+
+Negativo = `label_ataque` 0. Atacante de otra familia = fuera de la vista.
+
+## Qué acepta la fusión
+
+`estado` completa, `origen` automatico, `defensa_activa` false, validación
+`ok`, huella no repetida, y ninguna huella compartida entre lotes.

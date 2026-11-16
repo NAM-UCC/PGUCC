@@ -1,8 +1,10 @@
 """Lectura de archivos YAML y de la topología desde disco."""
 
+import hashlib
+
 import yaml
 
-from pgucc.nucleo import topologia
+from pgucc.nucleo import experimento, topologia
 
 
 def leer(ruta):
@@ -19,3 +21,10 @@ def escribir(ruta, datos, encabezado=""):
 
 def cargar_topologia(ruta):
     return topologia.desde_dict(leer(ruta))
+
+
+def cargar_experimento(ruta):
+    """Experimento validado; el sha256 es el del archivo tal cual (trazabilidad)."""
+    with open(ruta, "rb") as f:
+        crudo = f.read()
+    return experimento.desde_dict(yaml.safe_load(crudo), hashlib.sha256(crudo).hexdigest())

@@ -3,6 +3,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
 
     pgucc red --pingall          verifica la red y sale (código 0 si 0 % pérdida)
     pgucc red                    abre la CLI de Mininet
+    pgucc planear [--lote X]     planes de los lotes, sin red (cobertura, ataques)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -35,6 +36,40 @@ def _topologia_generar(args):
     return 0
 
 
+def _planear(args):
+    """Planes de los lotes, sin tocar la red: cobertura y resumen por sesión."""
+    import json
+    import os
+
+    from pgucc.nucleo import huella, plan
+    exp = composicion.experimento(args.config)
+    topo = composicion.topologia(args.topologia)
+    lotes = [args.lote] if args.lote else list(exp.lotes)
+    huellas = {}
+    for nombre in lotes:
+        planes = plan.plan_lote(exp, topo, nombre)
+        huellas[nombre] = [huella.huella(p) for p in planes]
+        cob = plan.cobertura(planes)
+        print("== lote {} ({} sesiones, {} s c/u)".format(nombre, len(planes), exp.duracion_s))
+        print("   cobertura (sesiones por tipo): " +
+              ", ".join("{}={}".format(t, cob.get(t, 0)) for t in exp.tipos_ataque))
+        for p in planes:
+            ats = " ".join("{}@{:.0f}-{:.0f}s".format(e.attack_type, e.inicio_s, e.fin_s)
+                           for e in p.ataques()) or "(sin ataque)"
+            fc = " +flash_crowd" if any(e.kind == plan.FLASH_CROWD for e in p.eventos) else ""
+            print("   {}  {}{}".format(p.plan_id, ats, fc))
+        if args.guardar:
+            carpeta = os.path.join(args.guardar, nombre)
+            os.makedirs(carpeta, exist_ok=True)
+            for p, h in zip(planes, huellas[nombre]):
+                with open(os.path.join(carpeta, p.plan_id + ".json"), "w") as f:
+                    json.dump(dict(p.a_dict(), huella=h), f, indent=2)
+            print("   planes guardados en " + carpeta)
+    cruzadas = huella.compartidas(huellas)
+    print("huellas compartidas entre lotes: {}".format(len(cruzadas)))
+    return 1 if cruzadas else 0
+
+
 def parser():
     p = argparse.ArgumentParser(prog="pgucc")
     sub = p.add_subparsers(dest="comando", required=True)
@@ -44,6 +79,13 @@ def parser():
     r.add_argument("--topologia", help="YAML de la red (por defecto $PGUCC_TOPOLOGIA)")
     r.add_argument("--controlador", help="host del controlador (por defecto $PGUCC_CONTROLADOR)")
     r.set_defaults(func=_red)
+
+    pl = sub.add_parser("planear", help="mostrar los planes de los lotes (sin red)")
+    pl.add_argument("--config", help="experimento (por defecto $PGUCC_EXPERIMENTO)")
+    pl.add_argument("--topologia")
+    pl.add_argument("--lote", help="solo este lote")
+    pl.add_argument("--guardar", metavar="DIR", help="escribir cada plan como JSON en DIR/<lote>/")
+    pl.set_defaults(func=_planear)
 
     t = sub.add_parser("topologia", help="utilidades de topología")
     tsub = t.add_subparsers(dest="accion", required=True)

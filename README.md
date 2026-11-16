@@ -7,6 +7,7 @@ Sistemas, UCC Cali.
 
 Se construye por partes. Plan vigente: [`docs/PLAN_PARTE1.md`](docs/PLAN_PARTE1.md).
 Arquitectura: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
+Formato de los datos: [`docs/CONTRATO_DATOS.md`](docs/CONTRATO_DATOS.md).
 
 ## Requisitos
 
@@ -19,6 +20,8 @@ Docker con Compose v2 y Python 3 en el anfitrión (solo para `./lab test`).
 ./lab pingall       # verifica la red: debe decir 0 % de pérdida (132/132)
 ./lab shell         # bash en mininet; ahí: pgucc red  → CLI de Mininet
 ./lab down          # apaga todo
+
+docker compose run --rm --no-deps mininet pgucc planear   # ver los planes de los lotes
 
 ./lab test          # pruebas puras en el host
 ./lab test-docker   # las mismas en Python 3.10 (mininet) y 3.8 (controller)
@@ -41,7 +44,7 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | Incremento | Estado |
 |---|---|
 | 1.1 Red dockerizada + reenvío + pingall | ✅ |
-| 1.2 Núcleo puro (plan, catálogo, etiquetas, ventanas, features) | ⏳ |
+| 1.2 Núcleo puro (plan, catálogo, etiquetas, ventanas, features) | ✅ |
 | 1.3 Sesión en vivo + vigilante | ⏳ |
 | 1.4 Captura (tcpdump + colector Ryu) | ⏳ |
 | 1.5 Maestro + validación pcap + tasa real | ⏳ |

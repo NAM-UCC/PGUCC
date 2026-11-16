@@ -36,9 +36,19 @@ ryu_apps/ ──► nucleo/, adaptadores/
 | Módulo | Capa | Qué hace |
 |---|---|---|
 | `nucleo/topologia.py` | núcleo | Modelo validado de la red y fábrica spine-leaf |
+| `nucleo/experimento.py` | núcleo | `config/experimento.yaml` validado (lotes, tráfico legítimo, flash crowd) |
+| `nucleo/catalogo.py` | núcleo | Tipo de tráfico → comando (texto) |
+| `nucleo/plan.py` | núcleo | Planes por lote: cobertura garantizada, ataques sin solape, legítimo intermitente |
+| `nucleo/huella.py` | núcleo | Huella del plan; duplicados y lotes disjuntos |
+| `nucleo/etiquetas.py` | núcleo | Máquina de estados de etiquetas (escribe por callback) |
+| `nucleo/ventanas.py` | núcleo | Contadores + etiquetas → filas del maestro |
+| `nucleo/features.py` | núcleo | Las 7 features (implementación única) |
+| `nucleo/vistas.py` | núcleo | D1–D4 |
 | `puertos.py` | puertos | `Red` |
-| `adaptadores/yaml_archivo.py` | adaptador | YAML ↔ dict ↔ `Topologia` |
+| `adaptadores/yaml_archivo.py` | adaptador | YAML ↔ `Topologia` / `Experimento` |
 | `adaptadores/mininet_red.py` | adaptador | `Red` sobre Mininet/OVS |
 | `ryu_apps/reenvio.py` | app Ryu | Reenvío spine-leaf (del lab original) |
 | `composicion.py` | raíz | Arma `RedMininet` desde el entorno |
-| `cli.py` | entrada | `pgucc red`, `pgucc topologia generar` |
+| `cli.py` | entrada | `pgucc red`, `pgucc planear`, `pgucc topologia generar` |
+
+`tests/unit/test_arquitectura.py` hace cumplir las reglas 1 y 2 leyendo los imports.

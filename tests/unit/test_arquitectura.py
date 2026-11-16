@@ -1,0 +1,46 @@
+"""Reglas de dependencia (docs/ARQUITECTURA.md), verificadas leyendo el código."""
+
+import ast
+import os
+import unittest
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PAQ = os.path.join(RAIZ, "pgucc")
+
+# Biblioteca estándar que el núcleo puede usar.
+STDLIB = {"ipaddress", "typing", "hashlib", "json", "random", "math", "collections",
+          "itertools", "functools", "dataclasses"}
+
+
+def _imports(ruta):
+    with open(ruta) as f:
+        arbol = ast.parse(f.read())
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Import):
+            for a in nodo.names:
+                yield a.name
+        elif isinstance(nodo, ast.ImportFrom) and nodo.level == 0:
+            yield nodo.module
+
+
+def _modulos(carpeta):
+    for nombre in sorted(os.listdir(carpeta)):
+        if nombre.endswith(".py"):
+            yield os.path.join(carpeta, nombre)
+
+
+class TestCapas(unittest.TestCase):
+    def test_nucleo_solo_stdlib_y_nucleo(self):
+        for ruta in _modulos(os.path.join(PAQ, "nucleo")):
+            for mod in _imports(ruta):
+                raiz = mod.split(".")[0]
+                ok = raiz in STDLIB or mod.startswith("pgucc.nucleo")
+                self.assertTrue(ok, "{} importa {}".format(os.path.basename(ruta), mod))
+
+    def test_casos_no_importan_adaptadores(self):
+        carpeta = os.path.join(PAQ, "casos")
+        for ruta in _modulos(carpeta):
+            for mod in _imports(ruta):
+                self.assertFalse(mod.startswith("pgucc.adaptadores") or mod.split(".")[0]
+                                 in ("mininet", "ryu", "yaml", "dpkt"),
+                                 "{} importa {}".format(os.path.basename(ruta), mod))
