@@ -44,11 +44,16 @@ ryu_apps/ ──► nucleo/, adaptadores/
 | `nucleo/ventanas.py` | núcleo | Contadores + etiquetas → filas del maestro |
 | `nucleo/features.py` | núcleo | Las 7 features (implementación única) |
 | `nucleo/vistas.py` | núcleo | D1–D4 |
-| `puertos.py` | puertos | `Red` |
+| `nucleo/vigilante.py` | núcleo | Lag de la VM → sesión `anomala` |
+| `puertos.py` | puertos | `Red`, `Lanzador`/`Proceso`, `Reloj`, `Grabador`, `AlmacenSesion` |
 | `adaptadores/yaml_archivo.py` | adaptador | YAML ↔ `Topologia` / `Experimento` |
 | `adaptadores/mininet_red.py` | adaptador | `Red` sobre Mininet/OVS |
+| `adaptadores/lanzador_mininet.py` | adaptador | `Lanzador`: `exec timeout … >/dev/null` en cada host |
+| `adaptadores/sistema.py` | adaptador | `RelojSistema`, `AlmacenArchivos` (escritura atómica, dueño = usuario) |
+| `adaptadores/grabador_nulo.py` | adaptador | `Grabador` que no graba |
+| `casos/sesion.py` | caso de uso | Ejecutar una sesión: calendario, vigilancia de procesos, etiquetas en vivo, cierre seguro |
 | `ryu_apps/reenvio.py` | app Ryu | Reenvío spine-leaf (del lab original) |
 | `composicion.py` | raíz | Arma `RedMininet` desde el entorno |
-| `cli.py` | entrada | `pgucc red`, `pgucc planear`, `pgucc topologia generar` |
+| `cli.py` | entrada | `pgucc red`, `planear`, `sesion`, `topologia generar` |
 
 `tests/unit/test_arquitectura.py` hace cumplir las reglas 1 y 2 leyendo los imports.

@@ -125,6 +125,13 @@ class TestSesion(unittest.TestCase):
                     self.assertLess(a.fin_s, b.inicio_s)        # hay pausas
                 self.assertEqual(len({e.cmd.split(" -t ")[0] for e in evs}), 1)  # mismo tipo y tasa
 
+    def test_iperf_dura_mas_que_el_evento(self):
+        for p in self.planes:
+            for e in p.eventos:
+                if " -t " in e.cmd:
+                    t = int(e.cmd.split(" -t ")[1].split()[0])
+                    self.assertGreaterEqual(t, e.fin_s - e.inicio_s + 1, e.cmd)
+
     def test_flash_crowd(self):
         fcs = [e for p in self.planes for e in p.eventos if e.kind == P.FLASH_CROWD]
         self.assertGreater(len(fcs), 0)

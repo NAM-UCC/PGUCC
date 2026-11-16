@@ -14,12 +14,18 @@ Viene de proyecto-grado/generador/plan.py. Cambios del 2026-11-16:
 """
 
 import hashlib
+import math
 import random
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from pgucc.nucleo import catalogo
 from pgucc.nucleo.experimento import ErrorExperimento, Experimento, Lote
 from pgucc.nucleo.topologia import Topologia
+
+# Los clientes con duración propia (iperf -t) duran un poco MÁS que el evento,
+# para que siempre los detenga el ejecutor a su hora; si terminaran solos antes,
+# la etiqueta diría `proceso_murio` sin que nada haya fallado.
+MARGEN_CLIENTE_S = 2
 
 ATAQUE = "attack"
 NORMAL = "normal"
@@ -221,7 +227,7 @@ def plan_sesion(exp: Experimento, topo: Topologia, lote: Lote, idx: int,
         while t < dur - 1:
             fin = round(min(dur, t + rng.uniform(*leg.encendido_s)), 2)
             cmd = catalogo.comando_cliente(tipo, ip[destino], puerto, params,
-                                           max(1, int(round(fin - t))))
+                                           _dur_cliente(fin - t))
             eventos.append(Evento("", NORMAL, (h,), (destino,), t, fin, cmd,
                                   traffic_type=tipo, puerto=puerto, params=params))
             t = round(fin + rng.uniform(*leg.apagado_s), 2)
@@ -238,7 +244,7 @@ def plan_sesion(exp: Experimento, topo: Topologia, lote: Lote, idx: int,
         params = {"intervalo_s": round(rng.uniform(*leg.fc_intervalo_s), 3)}
         servidores.add((destino, "http", catalogo.PUERTO_HTTP))
         cmd = catalogo.comando_cliente("flash_crowd", ip[destino], catalogo.PUERTO_HTTP,
-                                       params, max(1, int(round(d))))
+                                       params, _dur_cliente(d))
         eventos.append(Evento("", FLASH_CROWD, clientes, (destino,), inicio, fin, cmd,
                               traffic_type="flash_crowd", puerto=catalogo.PUERTO_HTTP,
                               params=params))
@@ -272,6 +278,10 @@ def plan_sesion(exp: Experimento, topo: Topologia, lote: Lote, idx: int,
                 exp.calentamiento_s, not tipos_sesion, roles, lista_serv, eventos)
 
 
+def _dur_cliente(s):
+    return int(math.ceil(s)) + MARGEN_CLIENTE_S
+
+
 def _params_legitimo(tipo, leg, rng):
     if tipo == "http":
         return {"intervalo_s": round(rng.uniform(*leg.http_intervalo_s), 2)}
@@ -297,3 +307,14 @@ def plan_lote(exp: Experimento, topo: Topologia, nombre_lote: str) -> List[Plan]
     if faltan:          # no debería pasar: repartir_tipos lo garantiza
         raise ErrorExperimento("lote {}: cobertura insuficiente {}".format(nombre_lote, faltan))
     return planes
+
+
+def recortar(p: Plan, duracion_s: int) -> Plan:
+    """Versión corta de un plan para pruebas de humo: quita lo que empieza
+    después de `duracion_s` y corta lo demás. Lleva otro plan_id (y por eso
+    otra huella): nunca se confunde con la sesión completa."""
+    eventos = tuple(e._replace(fin_s=min(e.fin_s, float(duracion_s)))
+                    for e in p.eventos if e.inicio_s < duracion_s - 1)
+    return p._replace(plan_id="{}-recortado{}".format(p.plan_id, duracion_s),
+                      duracion_s=int(duracion_s), eventos=eventos,
+                      sin_ataque=not any(e.kind == ATAQUE for e in eventos))
