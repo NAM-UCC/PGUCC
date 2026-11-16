@@ -28,7 +28,7 @@ ryu_apps/ ──► nucleo/, adaptadores/
 
 | Contenedor | Python | Corre |
 |---|---|---|
-| `controller` (Alpine, Ryu 4.34) | 3.8 | `ryu_apps.reenvio` (+ colector desde 1.4) y FlowManager |
+| `controller` (Alpine, Ryu 4.34) | 3.8 | `ryu_apps.reenvio` + `ryu_apps.colector` y FlowManager |
 | `mininet` (Ubuntu 22.04) | 3.10 | `pgucc` CLI: red, generador, tcpdump, maestro, validación, fusión |
 
 ## Mapa actual

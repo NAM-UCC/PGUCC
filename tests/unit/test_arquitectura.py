@@ -9,7 +9,7 @@ PAQ = os.path.join(RAIZ, "pgucc")
 
 # Biblioteca estándar que el núcleo puede usar.
 STDLIB = {"ipaddress", "typing", "hashlib", "json", "random", "math", "collections",
-          "itertools", "functools", "dataclasses"}
+          "itertools", "functools", "dataclasses", "re"}
 
 
 def _imports(ruta):

@@ -5,6 +5,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc red                    abre la CLI de Mininet
     pgucc planear [--lote X]     planes de los lotes, sin red (cobertura, ataques)
     pgucc sesion --lote L --idx N [--sin-captura] [--recortar S]
+    pgucc revisar-captura <carpeta>   muestreo de port stats y pcap de una sesión
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -72,7 +73,7 @@ def _planear(args):
 
 
 def _sesion(args):
-    """Corre UNA sesión de un lote (sin captura hasta el incremento 1.4)."""
+    """Corre UNA sesión de un lote (con pcap + port stats salvo --sin-captura)."""
     from mininet.log import setLogLevel
 
     from pgucc.casos import sesion
@@ -86,13 +87,44 @@ def _sesion(args):
         p = plan.recortar(p, args.recortar)
         origen = "recortada"            # la fusión la rechaza
     sid = sesion.session_id(p, __import__("time").time())
-    piezas = composicion.piezas_sesion(args.lote, sid, usar_captura=not args.sin_captura)
+    piezas = composicion.piezas_sesion(args.lote, sid, usar_captura=not args.sin_captura,
+                                       topo=topo, duracion_s=p.duracion_s)
     print("sesión {} ({} s, {} eventos, {} ataques) ...".format(
         sid, p.duracion_s, len(p.eventos), len(p.ataques())), flush=True)
     r = sesion.ejecutar_sesion(p, topo, meta={"session_id": sid, "origen": origen,
                                               "experimento_sha256": exp.sha256}, **piezas)
     print("{}: {} (lag máx {} s) -> {}".format(r.session_id, r.estado, r.lag_max_s, r.carpeta))
+    if not args.sin_captura:
+        _imprimir_captura(r.carpeta)
     return 0 if r.estado == sesion.COMPLETA else 1
+
+
+def _imprimir_captura(carpeta):
+    import json
+    import os
+    try:
+        with open(os.path.join(carpeta, "captura.json")) as f:
+            c = json.load(f)
+    except (OSError, ValueError) as e:
+        print("captura: sin captura.json ({})".format(e))
+        return False
+    ps = c.get("port_stats", {})
+    pc = c.get("pcap", {})
+    print("captura: {} | port_stats {} ({} líneas, {} puertos) | pcap {} "
+          "(descartes del kernel: {})".format(
+              c.get("estado"), "ok" if ps.get("ok") else "MAL", ps.get("lineas"),
+              len(ps.get("puertos", {})), "ok" if pc.get("ok") else "MAL",
+              pc.get("descartados_kernel")))
+    for iface, p in sorted(ps.get("puertos", {}).items()):
+        if not p.get("ok"):
+            print("   {}: {}".format(iface, p))
+    for e in c.get("errores", []):
+        print("   error: " + e)
+    return c.get("estado") == "ok"
+
+
+def _revisar_captura(args):
+    return 0 if _imprimir_captura(args.carpeta) else 1
 
 
 def parser():
@@ -120,6 +152,10 @@ def parser():
     se.add_argument("--config")
     se.add_argument("--topologia")
     se.set_defaults(func=_sesion)
+
+    rc = sub.add_parser("revisar-captura", help="resumen de captura.json de una sesión")
+    rc.add_argument("carpeta")
+    rc.set_defaults(func=_revisar_captura)
 
     t = sub.add_parser("topologia", help="utilidades de topología")
     tsub = t.add_subparsers(dest="accion", required=True)

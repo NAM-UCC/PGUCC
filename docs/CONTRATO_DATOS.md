@@ -17,6 +17,7 @@ datos/lotes/<lote>/sesiones/<session_id>/
   sesion.json        generador   metadatos y estado final
   port_stats.jsonl   colector    contadores OpenFlow crudos
   pcap/<iface>.pcap  tcpdump     un pcap por puerto de borde (snaplen 96)
+  pcap/<iface>.log   tcpdump     su stderr: "listening on" y las cifras finales
   captura.json       grabador    estado de la grabación
   maestro.csv        maestro     una fila por (ventana de 2 s, puerto de borde)
   validacion.json    validar     ok | rechazada + motivos + pps_real por evento
@@ -60,6 +61,31 @@ Una línea por **cambio de estado** de un host. Estado en t = última línea con
 `escenario`), `defensa_activa`, `experimento_sha256`, `inicio_ts`, `fin_ts`,
 `estado` (`completa` | `interrumpida` | `fallida` | `anomala`), `lag_max_s`,
 `hosts` {host: {ip, mac, dpid, port, iface}}.
+
+## Señal al colector: `datos/sesion_activa.json` (`nucleo/captura.py`)
+
+`{session_id, carpeta, inicio_ts, expira_ts}`. `carpeta` es relativa a `datos/`
+(cada contenedor la monta en otro sitio). La escribe el grabador (atómica) y la
+borra al terminar; si caduca (`expira_ts` = inicio + duración + 120 s) el
+colector deja de escribir aunque nadie la borre. El grabador crea
+`port_stats.jsonl` antes de la señal y lo cede al dueño de `datos/`, porque el
+colector corre sin root (uid 1000).
+
+## `port_stats.jsonl` (`ryu_apps/colector.py`)
+
+Una línea por puerto de borde cada 2 s (`OFPPortStatsRequest` a los leaf):
+`ts` (`time.time()` al recibir la respuesta), `dpid`, `port`, `host`, `iface`
+y los contadores ACUMULADOS `rx_pkts, rx_bytes, tx_pkts, tx_bytes, rx_drop,
+tx_drop, rx_errs, tx_errs`.
+
+## `captura.json` (`adaptadores/grabador_compuesto.py`)
+
+`session_id`, `estado` (`ok` | `con_problemas`), `inicio_ts`, `fin_ts`,
+`errores` (si los hay) y:
+- `port_stats`: `ok`, `lineas` y, por iface, `muestras`, `dt_min/medio/max`,
+  `fuera_de_rango` (intervalos fuera de 2 ± 0,5 s), `retrocesos` (contadores que bajan).
+- `pcap`: `ok`, `descartados_kernel` (total) y, por iface, `capturados`,
+  `recibidos_filtro`, `descartados_kernel`, `bytes_pcap`.
 
 ## `maestro.csv` (`nucleo/ventanas.py`)
 

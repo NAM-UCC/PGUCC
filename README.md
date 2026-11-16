@@ -22,12 +22,14 @@ Docker con Compose v2 y Python 3 en el anfitrión (solo para `./lab test`).
 ./lab down          # apaga todo
 
 docker compose run --rm --no-deps mininet pgucc planear   # ver los planes de los lotes
-docker compose exec mininet pgucc sesion --lote prueba --idx 1 --sin-captura [--recortar 60]
+docker compose exec mininet pgucc sesion --lote prueba --idx 1 [--sin-captura] [--recortar 60]
+docker compose exec mininet pgucc revisar-captura datos/lotes/prueba/sesiones/<id>
 
 ./lab test          # pruebas puras en el host
 ./lab test-docker   # las mismas en Python 3.10 (mininet) y 3.8 (controller)
 # integración (con ./lab up):
 docker compose exec mininet python3 -m unittest tests.integracion.test_lanzador -v
+docker compose exec mininet python3 -m unittest tests.integracion.test_captura -v
 ```
 
 FlowManager (GUI del controlador): http://127.0.0.1:8080
@@ -49,6 +51,6 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 1.1 Red dockerizada + reenvío + pingall | ✅ |
 | 1.2 Núcleo puro (plan, catálogo, etiquetas, ventanas, features) | ✅ |
 | 1.3 Sesión en vivo + vigilante | ✅ |
-| 1.4 Captura (tcpdump + colector Ryu) | ⏳ |
+| 1.4 Captura (tcpdump + colector Ryu) | ✅ |
 | 1.5 Maestro + validación pcap + tasa real | ⏳ |
 | 1.6 Lotes + fusión | ⏳ |

@@ -1,7 +1,7 @@
 # PGUCC: red base (controlador Ryu + Mininet spine-leaf, 12 hosts).
-#   make up        levanta todo
-#   make pingall   verifica la red
-#   make down      apaga
+#   ./lab up        levanta todo
+#   ./lab pingall   verifica la red
+#   ./lab down      apaga
 # El repo se monta en /opt/pgucc en solo lectura; solo datos/ se escribe.
 name: pgucc
 
@@ -16,9 +16,10 @@ services:
       dockerfile: docker/controller.Dockerfile
     environment:
       - PGUCC_TOPOLOGIA=/opt/pgucc/red/topologia_12.yaml
+      - PGUCC_DATOS=/opt/pgucc/datos      # aquí lee la señal y escribe port_stats
       - PYTHONUNBUFFERED=1
     # El entrypoint de la imagen ya antepone `ryu-manager flowmanager/flowmanager.py`.
-    command: ["pgucc.ryu_apps.reenvio", "--observe-links"]
+    command: ["pgucc.ryu_apps.reenvio", "pgucc.ryu_apps.colector", "--observe-links"]
     working_dir: /home/auser          # flowmanager/ vive aquí
     volumes: *codigo
     ports:

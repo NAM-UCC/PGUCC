@@ -34,18 +34,37 @@ def carpeta_sesion(lote, sid):
     return os.path.join(DATOS, "lotes", lote, "sesiones", sid)
 
 
-def piezas_sesion(lote, sid, usar_captura=False, red_=None):
+def piezas_sesion(lote, sid, usar_captura=False, red_=None, topo=None, duracion_s=None):
     """Todo lo que necesita casos.sesion.ejecutar_sesion, ya armado."""
-    from pgucc.adaptadores.grabador_nulo import GrabadorNulo
     from pgucc.adaptadores.lanzador_mininet import LanzadorMininet
     from pgucc.adaptadores.sistema import AlmacenArchivos, RelojSistema
     r = red_ or red()
-    if usar_captura:
-        raise NotImplementedError("la captura llega en el incremento 1.4")
+    carpeta = carpeta_sesion(lote, sid)
+    almacen = AlmacenArchivos(carpeta, dueno_de=DATOS)
     return {
         "red": r,
         "lanzador": LanzadorMininet(r),
-        "grabador": GrabadorNulo(),
-        "almacen": AlmacenArchivos(carpeta_sesion(lote, sid), dueno_de=DATOS),
+        "grabador": grabador(carpeta, sid, almacen, topo or topologia(), duracion_s)
+        if usar_captura else _grabador_nulo(),
+        "almacen": almacen,
         "reloj": RelojSistema(),
     }
+
+
+def grabador(carpeta, sid, almacen, topo, duracion_s):
+    """pcap de los 12 bordes + señal al colector Ryu (port stats)."""
+    from pgucc.adaptadores.grabador_compuesto import GrabadorCompuesto
+    from pgucc.adaptadores.senal_archivo import SenalColectorArchivo
+    from pgucc.adaptadores.tcpdump import CapturaTcpdump
+    if duracion_s is None:
+        raise ValueError("la captura necesita la duración de la sesión")
+    bordes = {k: h.iface for k, h in topo.bordes().items()}
+    return GrabadorCompuesto([
+        CapturaTcpdump(carpeta, sorted(bordes.values())),
+        SenalColectorArchivo(DATOS, carpeta, sid, bordes, duracion_s),
+    ], almacen, sid)
+
+
+def _grabador_nulo():
+    from pgucc.adaptadores.grabador_nulo import GrabadorNulo
+    return GrabadorNulo()
