@@ -6,6 +6,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc planear [--lote X]     planes de los lotes, sin red (cobertura, ataques)
     pgucc sesion --lote L --idx N [--sin-captura] [--recortar S]
     pgucc revisar-captura <carpeta>   muestreo de port stats y pcap de una sesión
+    pgucc procesar <carpeta>...       maestro.csv + validacion.json (se hace solo al final de cada sesión)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -96,6 +97,8 @@ def _sesion(args):
     print("{}: {} (lag máx {} s) -> {}".format(r.session_id, r.estado, r.lag_max_s, r.carpeta))
     if not args.sin_captura:
         _imprimir_captura(r.carpeta)
+        if r.estado == sesion.COMPLETA:
+            return 0 if _procesar_una(r.carpeta) else 1
     return 0 if r.estado == sesion.COMPLETA else 1
 
 
@@ -121,6 +124,42 @@ def _imprimir_captura(carpeta):
     for e in c.get("errores", []):
         print("   error: " + e)
     return c.get("estado") == "ok"
+
+
+def _procesar_una(carpeta):
+    """maestro.csv + validacion.json de una sesión. True si quedó `ok`."""
+    from pgucc.casos import maestro, validar
+    alm = composicion.almacen_sesion(carpeta)
+    try:
+        try:
+            m = maestro.construir_maestro(alm)
+            print("maestro: {filas} filas ({ventanas} ventanas x {puertos} puertos), "
+                  "{con_ataque} con ataque, {con_victima} con víctima, "
+                  "{transiciones} transiciones, {muestreo_malo} con muestreo malo".format(**m))
+        except (OSError, ValueError) as e:
+            print("maestro: no se pudo construir: {}".format(e))
+        v = validar.validar_sesion(alm, composicion.lector_pcap())
+    finally:
+        alm.cerrar()
+    print("validación: {}".format(v["estado"].upper()))
+    for e in v["eventos"]:
+        print("   {:4} {:4} {:18} {:6.1f} s  nominal {:>7} pps  real {:>8} pps  "
+              "({}x)  cobertura {}{}{}".format(
+                  e["evento_id"], e["host"], e["attack_type"], e["dur_s"], e["rate_pps"],
+                  e["pps_real"], e["ratio_real_nominal"], e["cobertura"],
+                  "  spoofed {}".format(e["frac_spoofed"]) if e["frac_spoofed"] is not None
+                  and e["attack_type"] == "syn_flood_spoofed" else "",
+                  "  <- " + ",".join(e["problemas"]) if e["problemas"] else ""))
+    if v["residuo_por_host"]:
+        print("   residuo fuera de etiqueta: {}".format(v["residuo_por_host"]))
+    for m in v["motivos"]:
+        print("   motivo: " + m)
+    return v["estado"] == "ok"
+
+
+def _procesar(args):
+    malas = [c for c in args.carpetas if not _procesar_una(c)]
+    return 1 if malas else 0
 
 
 def _revisar_captura(args):
@@ -152,6 +191,10 @@ def parser():
     se.add_argument("--config")
     se.add_argument("--topologia")
     se.set_defaults(func=_sesion)
+
+    pr = sub.add_parser("procesar", help="maestro.csv + validación contra pcap de sesiones grabadas")
+    pr.add_argument("carpetas", nargs="+")
+    pr.set_defaults(func=_procesar)
 
     rc = sub.add_parser("revisar-captura", help="resumen de captura.json de una sesión")
     rc.add_argument("carpeta")

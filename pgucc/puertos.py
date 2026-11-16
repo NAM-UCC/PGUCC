@@ -74,3 +74,18 @@ class AlmacenSesion(Protocol):
 
     def cerrar(self) -> None:
         """Cierra archivos abiertos y deja todo con el dueño del usuario."""
+
+    def ruta(self, nombre: str) -> str: ...
+
+    def existe(self, nombre: str) -> bool: ...
+
+    def leer_json(self, nombre: str) -> dict: ...
+
+    def leer_jsonl(self, nombre: str) -> list: ...
+
+    def escribir_csv(self, nombre: str, campos: Iterable[str], filas: Iterable[dict]) -> None: ...
+
+
+class LectorPcap(Protocol):
+    def enviados(self, ruta: str, mac: str) -> list:
+        """`nucleo.validacion.Paquete` IPv4 del pcap con MAC de origen `mac`."""

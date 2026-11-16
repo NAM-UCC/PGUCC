@@ -1,5 +1,6 @@
 """Reloj del sistema y almacén de sesión en disco."""
 
+import csv
 import json
 import os
 import sys
@@ -32,6 +33,32 @@ class AlmacenArchivos:
         with open(tmp, "w") as f:
             json.dump(datos, f, indent=2, ensure_ascii=False)
         os.replace(tmp, self.ruta(nombre))       # nunca queda a medio escribir
+
+    def existe(self, nombre):
+        return os.path.exists(self.ruta(nombre))
+
+    def leer_json(self, nombre):
+        with open(self.ruta(nombre)) as f:
+            return json.load(f)
+
+    def leer_jsonl(self, nombre):
+        """Líneas JSON; ignora una última línea a medio escribir."""
+        out = []
+        with open(self.ruta(nombre)) as f:
+            for linea in f:
+                try:
+                    out.append(json.loads(linea))
+                except ValueError:
+                    pass
+        return out
+
+    def escribir_csv(self, nombre, campos, filas):
+        tmp = self.ruta(nombre) + ".tmp"
+        with open(tmp, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(campos))
+            w.writeheader()
+            w.writerows(filas)
+        os.replace(tmp, self.ruta(nombre))
 
     def jsonl(self, nombre):
         f = open(self.ruta(nombre), "a", buffering=1)

@@ -99,6 +99,36 @@ traffic_type, transition, muestreo_ok`.
 - Ventana de 2 s; `label_*` = 1 si hay cualquier solape; `transition` = 1 si
   cambia dentro; `muestreo_ok` = 0 si el hueco entre muestras pasa de 3 s.
 
+Lo construye `pgucc procesar` (solo, al final de cada sesión con captura).
+Ventanas en `[inicio_ts, inicio_ts + duracion_s)`: el cierre no entra.
+
+## `validacion.json` (`nucleo/validacion.py`)
+
+El pcap **solo rechaza**. Se mira lo que ENVÍA cada atacante (MAC de origen),
+en el pcap de su borde:
+
+| Regla | Motivo de rechazo |
+|---|---|
+| Sesión `completa` y captura `ok` | `estado_sesion:<x>`, `sin_captura`, `captura:<x>` |
+| Cada intervalo de ataque (≥ 1 s) tiene paquetes de su firma hacia su víctima | `<evento>:<host>:sin_trafico` |
+| `pps_real` ≥ 0,3 × `rate_pps` | `…:tasa_baja` |
+| Hay tráfico en ≥ 90 % de los segundos del intervalo | `…:trafico_intermitente` |
+| syn_flood_spoofed: ≥ 90 % con IP de origen ajena | `…:no_spoofed` |
+| Fuera de sus intervalos (−0,5 s / +1 s) el atacante manda ≤ 10 paquetes de ataque | `trafico_sin_etiqueta:<host>:<n>` |
+| Existe el pcap de cada atacante | `faltan_pcap:…` |
+
+Firmas: syn_* = TCP SYN a :80; ack_flood = ACK puro a :80; synack_flood =
+SYN+ACK a :80; udp_flood = UDP a :80; icmp_flood = ICMP echo request.
+
+Campos: `session_id`, `estado` (`ok` | `rechazada`), `motivos`, `eventos`
+[por (evento, host): `inicio`, `fin`, `motivo_fin`, `dur_s`, `rate_pps`,
+`n_pkts`, `pps_real`, `ratio_real_nominal`, `cobertura`, `frac_spoofed`,
+`medido`, `problemas`, `ok`], `pps_real_por_evento`, `residuo_por_host`, `umbrales`.
+
+Medido el 2026-11-16: hping3 entrega ~0,7× la nominal a 1000 pps y ~0,52× a
+3000 pps (los 4 protocolos igual). Por eso `rate_pps` no describe el tráfico
+y `pps_real` es el dato a reportar (siempre metadato, nunca feature).
+
 ## Vistas (`nucleo/vistas.py`)
 
 | Vista | Positivos |

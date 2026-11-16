@@ -68,3 +68,14 @@ def grabador(carpeta, sid, almacen, topo, duracion_s):
 def _grabador_nulo():
     from pgucc.adaptadores.grabador_nulo import GrabadorNulo
     return GrabadorNulo()
+
+
+def almacen_sesion(carpeta):
+    """Almacén de una sesión ya grabada (para maestro y validación)."""
+    from pgucc.adaptadores.sistema import AlmacenArchivos
+    return AlmacenArchivos(carpeta, dueno_de=DATOS)
+
+
+def lector_pcap():
+    from pgucc.adaptadores.pcap_dpkt import LectorPcapDpkt
+    return LectorPcapDpkt()
