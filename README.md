@@ -1,0 +1,48 @@
+# PGUCC
+
+Laboratorio SDN (Ryu + Mininet + Open vSwitch, todo en Docker) para generar un
+dataset etiquetado de tráfico normal y de ataques DDoS, entrenar modelos de ML
+y defender la red desde el controlador. Proyecto de grado, Ingeniería de
+Sistemas, UCC Cali.
+
+Se construye por partes. Plan vigente: [`docs/PLAN_PARTE1.md`](docs/PLAN_PARTE1.md).
+Arquitectura: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
+
+## Requisitos
+
+Docker con Compose v2 y Python 3 en el anfitrión (solo para `./lab test`).
+
+## Uso
+
+```bash
+./lab up            # construye y levanta controller + mininet
+./lab pingall       # verifica la red: debe decir 0 % de pérdida (132/132)
+./lab shell         # bash en mininet; ahí: pgucc red  → CLI de Mininet
+./lab down          # apaga todo
+
+./lab test          # pruebas puras en el host
+./lab test-docker   # las mismas en Python 3.10 (mininet) y 3.8 (controller)
+```
+
+FlowManager (GUI del controlador): http://127.0.0.1:8080
+
+## Red
+
+Spine-leaf: 2 spines (s11, s12), 3 leaves (s21–s23), 4 hosts por leaf
+(h1–h12, 10.1.1.1–12). La describe `red/topologia_12.yaml`, generado con:
+
+```bash
+python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
+        --salida red/topologia_12.yaml
+```
+
+## Estado
+
+| Incremento | Estado |
+|---|---|
+| 1.1 Red dockerizada + reenvío + pingall | ✅ |
+| 1.2 Núcleo puro (plan, catálogo, etiquetas, ventanas, features) | ⏳ |
+| 1.3 Sesión en vivo + vigilante | ⏳ |
+| 1.4 Captura (tcpdump + colector Ryu) | ⏳ |
+| 1.5 Maestro + validación pcap + tasa real | ⏳ |
+| 1.6 Lotes + fusión | ⏳ |

@@ -1,0 +1,46 @@
+# PGUCC: red base (controlador Ryu + Mininet spine-leaf, 12 hosts).
+#   make up        levanta todo
+#   make pingall   verifica la red
+#   make down      apaga
+# El repo se monta en /opt/pgucc en solo lectura; solo datos/ se escribe.
+name: pgucc
+
+x-codigo: &codigo
+  - ./:/opt/pgucc:ro
+  - ./datos:/opt/pgucc/datos
+
+services:
+  controller:
+    build:
+      context: .
+      dockerfile: docker/controller.Dockerfile
+    environment:
+      - PGUCC_TOPOLOGIA=/opt/pgucc/red/topologia_12.yaml
+      - PYTHONUNBUFFERED=1
+    # El entrypoint de la imagen ya antepone `ryu-manager flowmanager/flowmanager.py`.
+    command: ["pgucc.ryu_apps.reenvio", "--observe-links"]
+    working_dir: /home/auser          # flowmanager/ vive aquí
+    volumes: *codigo
+    ports:
+      - "8080:8080"                   # FlowManager (GUI web)
+    healthcheck:                      # sano = escucha OpenFlow
+      test: ["CMD-SHELL", "netstat -ltn | grep -q ':6633 '"]
+      interval: 2s
+      retries: 30
+
+  mininet:
+    build:
+      context: .
+      dockerfile: docker/mininet.Dockerfile
+    depends_on:
+      controller:
+        condition: service_healthy
+    privileged: true                  # Mininet necesita privilegios
+    init: true
+    environment:
+      - PGUCC_TOPOLOGIA=/opt/pgucc/red/topologia_12.yaml
+      - PGUCC_CONTROLADOR=controller
+    volumes:
+      - ./:/opt/pgucc:ro
+      - ./datos:/opt/pgucc/datos
+      - /lib/modules:/lib/modules:ro   # módulos de OVS del kernel del anfitrión

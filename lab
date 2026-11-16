@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Atajos del laboratorio (la VM no trae `make`). Uso: ./lab <comando>
+#   up            construye y levanta controller + mininet (espera a que estén sanos)
+#   down          apaga todo
+#   pingall       verifica la red (sale 0 si hay 0 % de pérdida)
+#   test          pruebas puras en el host
+#   test-docker   pruebas puras en Python 3.10 (mininet) y 3.8 (controller)
+#   logs          log del controlador
+#   shell         bash dentro de mininet
+set -euo pipefail
+cd "$(dirname "$0")"
+C="docker compose"
+UNIT="-m unittest discover -s tests/unit -t ."
+
+case "${1:-}" in
+  up)          mkdir -p datos; $C up -d --build --wait ;;
+  down)        $C down ;;
+  pingall)     $C exec mininet pgucc red --pingall ;;
+  test)        python3 $UNIT ;;
+  test-docker) $C run --rm --no-deps mininet python3 $UNIT
+               $C run --rm --no-deps --entrypoint python3 -w /opt/pgucc controller $UNIT ;;
+  logs)        $C logs -f controller ;;
+  shell)       $C exec mininet bash ;;
+  *)           sed -n '2,10p' "$0"; exit 1 ;;
+esac
