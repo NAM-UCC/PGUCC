@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1, 3.2, 3.3. Las decisiones de la
+> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.4. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -22,6 +22,40 @@ sesiones **nuevas**.
                                                                    └─► decisiones.jsonl (todo queda registrado)
 ```
 
+## 0.1 Modelo de amenaza (acordado el 2026-11-17)
+
+**Dónde está el atacante:** **dentro** de la red. Es un equipo conectado a un
+puerto de acceso de un leaf: una máquina comprometida que forma parte de una
+botnet, un inquilino malicioso de una nube privada o un equipo interno
+infectado que ataca a un servidor de la misma red (tráfico este-oeste en un
+centro de datos spine-leaf).
+
+**Qué hace el defensor:** actúa **solo sobre los switches propios** (los que
+administra el controlador). La regla de bloqueo se instala en el leaf **propio**
+donde está conectado el atacante:
+
+```
+prioridad 100 (más que el reenvío) · entra por el puerto P · IPv4 · protocolo de la familia → DROP · vence sola (hard_timeout)
+```
+
+No toca el equipo del atacante. Es lo mismo que una lista de acceso (ACL) o el
+aislamiento de un equipo comprometido que haría un administrador, pero
+automático y en segundos.
+
+**Supuestos:**
+1. Cada equipo tiene su propio puerto de acceso. Si varios equipos comparten un
+   puerto (por ejemplo, detrás de un switch no administrado), el bloqueo los
+   corta a todos.
+2. Los servidores a proteger se conocen de antemano y nunca se bloquean.
+
+**Fuera del modelo (limitación declarada):** los ataques que llegan **desde
+Internet**. Todos entran por el puerto del enlace con el proveedor, y
+bloquearlo cortaría toda la conectividad: completaría el ataque. Ahí habría que
+filtrar por IP de origen en el borde (inútil si las IP son falsas, como en D3)
+o mitigar antes de que llegue a la red, con el proveedor (servicios de limpieza
+de tráfico, *blackholing*, BGP FlowSpec). En ningún caso se actúa sobre equipos
+ajenos.
+
 ## 1. Decisiones (usuario, 2026-11-17)
 
 | Tema | Decisión |
@@ -36,6 +70,7 @@ sesiones **nuevas**.
 | Modo observar | Se calcula **sin VM**, reproduciendo los port stats grabados en el motor (que es puro). También sobre sesiones de la Parte 1 |
 | Escenarios | **Archivo YAML** (`escenarios/*.yaml`): qué ataque, quién, contra quién y en qué segundo. Reproducible. Nunca entra a un dataset |
 | Alcance | El área del proyecto es todo lo de las Partes 1 y 2 **más la integración de los modelos para que funcionen en vivo** (esta parte) |
+| Modelo de amenaza | Atacante dentro de la red, con su propio puerto de acceso; el defensor actúa solo sobre switches propios (§0.1). Los ataques desde Internet quedan como limitación |
 | Monitoreo visual | **Fuera del proyecto.** Grafana o paneles en vivo se agregan después de terminar, en el área del usuario. Lo que sí queda: `decisiones.jsonl` y el informe final (tablas y gráficos estáticos para la tesis) |
 
 ## 2. Cómo decide el defensor (motor)
@@ -152,6 +187,27 @@ Todo con intervalos por bootstrap de sesiones, y el lote de evaluación se mide
 - En modo observar, la sesión de prueba habría bloqueado a los 4 atacantes
   (D2 a los 2,8–3,4 s y D4 a los 6,4–7,6 s), con 0 falsos bloqueos y el servidor
   protegido intacto.
+
+## 5.4 Resultado del 3.4 (2026-11-17)
+
+Sesión de 200 s (SYN lento con 2 atacantes + icmp_flood con 2 atacantes),
+defensa en modo **bloquear**:
+
+| Ataque | Bloqueo a los | Llegan antes del bloqueo | Llegan después | Frenado en total |
+|---|---|---|---|---|
+| h10 syn_low_rate | 6,3 s | 260 / 260 | **0 / 1822** | 87,5 % |
+| h11 syn_low_rate | 6,3 s | 260 / 260 | **1 / 1823** | 87,5 % |
+| h1 icmp_flood | 4,0 s | 1735 / 1735 | **1 / 22 191** | 92,7 % |
+| h11 icmp_flood | 4,0 s | 1728 / 1730 | **2 / 22 229** | 92,8 % |
+
+- Las reglas vencieron solas (`hard_timeout`, con cuenta de paquetes
+  descartados) y al final no quedó ninguna. 0 falsos bloqueos. Vivo =
+  reproducción (149/149). Máximo 145 ms por ciclo.
+- **Hallazgo (bitácora 20):** durante el icmp_flood también confirmaron D1 y D3,
+  y D3 cortó todo el IP de los atacantes. Las vistas excluyeron las otras
+  familias al entrenar, así que sus modelos no saben que un icmp_flood "no es
+  suyo". Los bloqueos son más amplios de lo necesario, pero siempre sobre
+  atacantes. Se medirá en 3.7.
 
 ## 6. Riesgos
 

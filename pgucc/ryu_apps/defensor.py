@@ -16,7 +16,15 @@ y escribe en la carpeta de la sesión `decisiones.jsonl`:
   {"tipo": "ciclo",   ts, dpid, ventanas, ms}           costo de procesar la respuesta
   {"tipo": "inicio" | "error", ...}
 
-Los bloqueos (modo bloquear) se aplican con OFPFlowMod en el incremento 3.4.
+Bloqueo (modo bloquear): una regla por protocolo en el leaf PROPIO donde está
+conectado el atacante (modelo de amenaza, docs/PLAN_PARTE3.md §0.1):
+
+    tabla 0 · prioridad 1000 (> reenvío) · in_port = P · IPv4 [· ip_proto] → sin acciones (DROP)
+    hard_timeout = duración del bloqueo · cookie = COOKIE · avisa al vencer
+
+Al vencer, el switch manda FlowRemoved con cuántos paquetes descartó: queda en
+decisiones.jsonl como {"tipo": "regla", "accion": "vencida", ...}. Al cerrar
+la sesión y al conectarse un switch se borran las reglas con COOKIE que queden.
 """
 
 import json
@@ -29,9 +37,14 @@ from ryu.controller.handler import DEAD_DISPATCHER, MAIN_DISPATCHER, set_ev_cls
 from ryu.ofproto import ofproto_v1_3
 
 from pgucc import composicion
+from pgucc.adaptadores import yaml_archivo
 from pgucc.ryu_apps.colector import EventoMuestras
 
 ARCHIVO = "decisiones.jsonl"
+PRIORIDAD = 1000                       # el reenvío usa hasta 100
+COOKIE = 0x5047554343000000            # "PGUCC": marca las reglas del defensor
+MASCARA = 0xFFFFFFFFFF000000
+IP_PROTO = {"tcp": 6, "udp": 17, "icmp": 1}
 
 
 class Defensor(app_manager.RyuApp):
@@ -41,6 +54,8 @@ class Defensor(app_manager.RyuApp):
         super().__init__(*args, **kwargs)
         self.raiz = os.environ.get("PGUCC_DATOS", "datos")
         self.dps = {}
+        topo = yaml_archivo.cargar_topologia(os.environ.get("PGUCC_TOPOLOGIA", "red/topologia_12.yaml"))
+        self.ubicacion = {h.nombre: (dpid, port) for (dpid, port), h in topo.bordes().items()}
         self._sid = None
         self._archivo = None
         self._cache = {}
@@ -67,6 +82,7 @@ class Defensor(app_manager.RyuApp):
         dp = ev.datapath
         if ev.state == MAIN_DISPATCHER:
             self.dps[dp.id] = dp
+            self._limpiar([dp])                 # reglas de una corrida anterior
         elif ev.state == DEAD_DISPATCHER:
             self.dps.pop(dp.id, None)
 
@@ -144,6 +160,7 @@ class Defensor(app_manager.RyuApp):
 
     def _cerrar(self):
         if self._archivo is not None:
+            self._limpiar(list(self.dps.values()))
             try:
                 self._archivo.close()
             except OSError:
@@ -160,7 +177,51 @@ class Defensor(app_manager.RyuApp):
         except (OSError, ValueError) as e:
             self.logger.error("defensor: no se pudo escribir: %s", e)
 
-    # --- bloqueo (3.4) -----------------------------------------------------------
+    # --- bloqueo ----------------------------------------------------------------
 
     def _aplicar(self, e):
-        self.logger.warning("defensor: el bloqueo real llega en el incremento 3.4 (%s)", e["host"])
+        ub = self.ubicacion.get(e["host"])
+        dp = self.dps.get(ub[0]) if ub else None
+        if dp is None:
+            self.logger.error("defensor: no hay switch conectado para %s %s", e["host"], ub)
+            self._escribir({"tipo": "error", "ts": time.time(),
+                            "error": "sin switch para {} {}".format(e["host"], ub)})
+            return
+        ofp, parser = dp.ofproto, dp.ofproto_parser
+        segundos = max(1, int(round(e["duracion_s"])))
+        for proto in e["protocolos"]:
+            campos = {"in_port": ub[1], "eth_type": 0x0800}
+            if proto != "ip":
+                campos["ip_proto"] = IP_PROTO[proto]
+            dp.send_msg(parser.OFPFlowMod(
+                datapath=dp, table_id=0, cookie=COOKIE, priority=PRIORIDAD,
+                match=parser.OFPMatch(**campos), instructions=[], hard_timeout=segundos,
+                flags=ofp.OFPFF_SEND_FLOW_REM))
+        self._escribir({"tipo": "regla", "accion": "instalada", "ts": time.time(), "host": e["host"],
+                        "vista": e["vista"], "dpid": ub[0], "port": ub[1],
+                        "protocolos": list(e["protocolos"]), "hard_timeout": segundos})
+
+    @set_ev_cls(ofp_event.EventOFPFlowRemoved, MAIN_DISPATCHER)
+    def _vencida(self, ev):
+        m = ev.msg
+        if m.cookie & MASCARA != COOKIE:
+            return
+        campos = dict(m.match.items())
+        host = next((h for h, u in self.ubicacion.items()
+                     if u == (m.datapath.id, campos.get("in_port"))), None)
+        motivo = {m.datapath.ofproto.OFPRR_HARD_TIMEOUT: "hard_timeout",
+                  m.datapath.ofproto.OFPRR_DELETE: "borrada"}.get(m.reason, str(m.reason))
+        self._escribir({"tipo": "regla", "accion": "vencida", "ts": time.time(), "host": host,
+                        "dpid": m.datapath.id, "port": campos.get("in_port"),
+                        "ip_proto": campos.get("ip_proto"), "motivo": motivo,
+                        "duracion_s": m.duration_sec, "paquetes_descartados": m.packet_count,
+                        "bytes_descartados": m.byte_count})
+
+    def _limpiar(self, dps):
+        """Borra las reglas del defensor (COOKIE) que queden en los switches."""
+        for dp in dps:
+            ofp, parser = dp.ofproto, dp.ofproto_parser
+            dp.send_msg(parser.OFPFlowMod(
+                datapath=dp, table_id=ofp.OFPTT_ALL, command=ofp.OFPFC_DELETE, cookie=COOKIE,
+                cookie_mask=MASCARA, out_port=ofp.OFPP_ANY, out_group=ofp.OFPG_ANY,
+                match=parser.OFPMatch()))

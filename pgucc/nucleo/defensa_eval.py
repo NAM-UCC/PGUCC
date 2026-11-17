@@ -95,3 +95,24 @@ def resumen(evaluaciones: List[dict]) -> dict:
         out["protegidos"] += len(ev["protegidos"])
     out["falsos_bloqueos"] = dict(out["falsos_bloqueos"])
     return out
+
+
+def mitigacion(inicio: float, fin: float, t_bloqueo, enviados, llegados, attack_type: str,
+               ip_victima: str) -> dict:
+    """Paquetes del ataque (firma de nucleo.validacion) que el atacante ENVÍA y
+    que LLEGAN a la víctima, antes y después del bloqueo. `enviados` = pcap del
+    puerto del atacante; `llegados` = pcap del puerto de la víctima, filtrado por
+    la MAC del atacante. Sin bloqueo, todo cuenta como "antes"."""
+    from pgucc.nucleo import validacion as V
+
+    def contar(paquetes, desde, hasta):
+        return sum(1 for p in paquetes if desde <= p.ts < hasta and V.coincide(p, attack_type, ip_victima))
+    corte = fin if t_bloqueo is None else min(max(t_bloqueo, inicio), fin)
+    env_antes, env_despues = contar(enviados, inicio, corte), contar(enviados, corte, fin)
+    lle_antes, lle_despues = contar(llegados, inicio, corte), contar(llegados, corte, fin)
+    return {"segundos_antes": corte - inicio, "segundos_despues": fin - corte,
+            "enviados_antes": env_antes, "llegados_antes": lle_antes,
+            "enviados_despues": env_despues, "llegados_despues": lle_despues,
+            "frac_llega_despues": (lle_despues / env_despues) if env_despues else None,
+            "frac_total_frenado": (1 - (lle_antes + lle_despues) / (env_antes + env_despues))
+            if env_antes + env_despues else None}

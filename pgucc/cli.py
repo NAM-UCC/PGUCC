@@ -22,6 +22,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc lstm [--vista V] [--ventanas N]   experimento LSTM con los mismos pliegues (contenedor lstm)
     pgucc umbrales-defensa [--extra CARPETA]   umbrales con margen de los modelos del defensor (trainer)
     pgucc reproducir (--lote L | CARPETA...) [--d4 CARPETA] --nombre N   modo observar sin VM (trainer)
+    pgucc mitigacion CARPETA...       cuánto ataque llega a la víctima antes y después del bloqueo (mininet)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -914,6 +915,55 @@ def _comparar_con_vivo(carpeta, eventos, registro):
               ms[len(ms) // 2] if ms else float("nan"), ms[-1] if ms else float("nan")))
 
 
+def _mitigacion(args):
+    """Por ataque: paquetes enviados y llegados a la víctima, antes y después del
+    primer bloqueo aplicado (decisiones.jsonl). Corre en mininet (dpkt)."""
+    import json
+    import os
+
+    from pgucc.adaptadores.pcap_dpkt import LectorPcapDpkt
+    from pgucc.nucleo import defensa_eval as DE
+    from pgucc.nucleo import validacion as V
+    lector = LectorPcapDpkt()
+    salida = 0
+    for c in args.carpetas:
+        with open(os.path.join(c, "sesion.json")) as f:
+            ses = json.load(f)
+        with open(os.path.join(c, "plan.json")) as f:
+            plan = json.load(f)
+        victima_de = {e["evento_id"]: e["targets"][0] for e in plan["eventos"] if e.get("targets")}
+        dec = _leer_jsonl(os.path.join(c, "decisiones.jsonl")) \
+            if os.path.exists(os.path.join(c, "decisiones.jsonl")) else []
+        reglas = [d for d in dec if d["tipo"] == "regla" and d["accion"] == "instalada"]
+        vencidas = [d for d in dec if d["tipo"] == "regla" and d["accion"] == "vencida"]
+        print("== {} (defensa {})".format(ses["session_id"], ses.get("defensa_modo", "no")))
+        filas = []
+        for iv in V.intervalos_ataque(_leer_jsonl(os.path.join(c, "etiquetas.jsonl"))):
+            h, vict = ses["hosts"][iv["host"]], ses["hosts"][victima_de[iv["evento_id"]]]
+            t_b = min((r["ts"] for r in reglas if r["host"] == iv["host"]
+                       and iv["inicio"] - 2 <= r["ts"] <= iv["fin"]), default=None)
+            env = lector.enviados(os.path.join(c, "pcap", h["iface"] + ".pcap"), h["mac"])
+            lle = lector.enviados(os.path.join(c, "pcap", vict["iface"] + ".pcap"), h["mac"])
+            m = DE.mitigacion(iv["inicio"], iv["fin"], t_b, env, lle, iv["attack_type"], vict["ip"])
+            m.update(host=iv["host"], victima=victima_de[iv["evento_id"]], attack_type=iv["attack_type"],
+                     t_bloqueo_s=None if t_b is None else round(t_b - iv["inicio"], 2))
+            filas.append(m)
+            print("   {:4} → {:4} {:18} bloqueo a {:>6} s | antes: {:6}/{:6} llegan ({:.0f} s) | "
+                  "después: {:6}/{:6} llegan ({:.0f} s) | frenado en total {}".format(
+                      m["host"], m["victima"], m["attack_type"],
+                      "-" if m["t_bloqueo_s"] is None else m["t_bloqueo_s"],
+                      m["llegados_antes"], m["enviados_antes"], m["segundos_antes"],
+                      m["llegados_despues"], m["enviados_despues"], m["segundos_despues"],
+                      "-" if m["frac_total_frenado"] is None else "{:.1%}".format(m["frac_total_frenado"])))
+        for v in vencidas:
+            print("   regla vencida: {} puerto {} proto {} tras {} s ({}), {} paquetes descartados".format(
+                v["host"], v["port"], v.get("ip_proto") or "ip", v["duracion_s"], v["motivo"],
+                v["paquetes_descartados"]))
+        with open(os.path.join(c, "mitigacion.json"), "w") as f:
+            json.dump({"ataques": filas, "reglas_vencidas": vencidas}, f, indent=1)
+    return salida
+
+
 def _f(x):
     return "-" if x is None else "{:.1f}".format(x)
 
@@ -1127,6 +1177,10 @@ def parser():
                     help="comparar con lo que decidió el defensor en vivo (decisiones.jsonl)")
     rp.add_argument("--protocolo")
     rp.set_defaults(func=_reproducir)
+
+    mi = sub.add_parser("mitigacion", help="ataque que llega a la víctima antes/después del bloqueo (mininet)")
+    mi.add_argument("carpetas", nargs="+")
+    mi.set_defaults(func=_mitigacion)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")

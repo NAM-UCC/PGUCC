@@ -34,6 +34,7 @@ plan).
 | 17 | 3.1 | 🐛 | Umbral con margen: caso borde que creaba una falsa alarma | No: detectado por las pruebas antes de usarse |
 | 18 | 3.3 | 🐛 | Cargar los modelos al empezar la sesión frenaba al colector | No: la sesión de prueba se descartó y se corrigió |
 | 19 | 3.3 | 🔍 | Un hping3 envió solo el 16 % del tiempo | No: la validación rechazó la sesión, como debe |
+| 20 | 3.4 | 🔍 | Los modelos de una vista también disparan con ataques de OTRA familia | Bloqueos más amplios de lo necesario (siempre sobre atacantes); se mide en 3.7 |
 
 ---
 
@@ -243,6 +244,23 @@ plan).
   la Parte 1 lo detectó (`tasa_baja`, `trafico_intermitente`) y **rechazó la
   sesión**. Es el primer caso en más de 40 sesiones, y no tiene relación con el
   defensor. `pgucc generar` reintenta las sesiones rechazadas.
+
+### 20. 🔍 Los modelos de una vista también disparan con ataques de otra familia (3.4)
+- **Qué pasó:** en la primera sesión con bloqueo real, durante un icmp_flood
+  (familia D2) también confirmaron **D1** (floods TCP) y **D3** (spoofing). D3
+  bloqueó **todo el IP** de los atacantes durante 60 s, cuando con cortar
+  udp + icmp (D2) bastaba.
+- **Causa:** en la Parte 1 cada vista se armó **excluyendo** los ataques de las
+  otras familias (ni positivos ni negativos). El modelo de D3 nunca vio un
+  icmp_flood, así que no aprendió que "no es lo suyo": ve mucho tráfico de
+  paquetes chicos que no recibe respuesta y dispara.
+- **Impacto:** los bloqueos recayeron siempre sobre atacantes reales, pero son
+  más amplios de lo necesario. Si un atacante también tuviera tráfico legítimo
+  en otros protocolos, perdería más servicio. La evaluación (3.7) medirá
+  cuántas veces pasa.
+- **Lección:** un detector entrenado "uno contra normal" no se comporta bien
+  ante clases que nunca vio. Alternativas para trabajo futuro: incluir las otras
+  familias como negativas en cada vista o usar un modelo multiclase.
 
 ---
 

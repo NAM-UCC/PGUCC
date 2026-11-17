@@ -821,6 +821,38 @@ Debe decir `0 solo en vivo, 0 solo en reproducción` y una diferencia de puntaje
 de ~1e-16. Además informa los ms por ciclo, que deben ser mucho menores que
 2000.
 
+### 11.5 Bloqueo real
+
+Con `--defensa bloquear`, cuando el motor confirma un ataque el defensor instala
+en el leaf **propio** donde está el atacante (modelo de amenaza:
+`docs/PLAN_PARTE3.md` §0.1) una regla por protocolo:
+
+```
+prioridad 1000 · in_port = puerto del atacante · tcp|udp|icmp (o todo IP) → drop · hard_timeout
+```
+
+Para verla mientras corre una sesión:
+```bash
+docker compose exec mininet ovs-ofctl -O OpenFlow13 dump-flows s23 | grep priority=1000
+```
+`n_packets` muestra cuántos paquetes del ataque se están descartando. La regla
+vence sola. Cuando vence, el switch avisa cuántos paquetes descartó y eso queda
+en `decisiones.jsonl` (`"tipo": "regla"`). Al cerrar la sesión, y cuando un
+switch se conecta, se borran las reglas del defensor que hayan quedado. Al
+terminar, el `grep` anterior no debe mostrar nada.
+
+**¿Cuánto ataque llegó a la víctima?**
+```bash
+docker compose exec mininet pgucc mitigacion /opt/pgucc/datos/lotes/pruebas-defensa/sesiones/<id>
+```
+Por ataque cuenta, con la firma de la Parte 1:
+- en el pcap del **atacante**, los paquetes que **envió**;
+- en el pcap de la **víctima**, los que le **llegaron** desde la MAC del atacante.
+
+Los separa en antes y después del bloqueo. También lista las reglas vencidas y
+los paquetes que descartó cada una. Se guarda en la sesión como
+`mitigacion.json`.
+
 ### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
 
 1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:
@@ -837,3 +869,7 @@ de ~1e-16. Además informa los ms por ciclo, que deben ser mucho menores que
    y `./lab verificar-controlador` (8 × IGUAL).
 5. Una sesión con `--defensa observar` (11.4) y después `reproducir … --comparar`:
    todos los eventos iguales y ms por ciclo de un solo dígito de mediana.
+6. La misma sesión con `--defensa bloquear`. Mientras corre, `dump-flows` muestra
+   las reglas de prioridad 1000. Después, `pgucc mitigacion`: tras el bloqueo
+   llegan ~0 paquetes del ataque a la víctima. Al final no queda ninguna regla
+   de prioridad 1000.
