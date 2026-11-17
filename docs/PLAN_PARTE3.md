@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.5. Las decisiones de la
+> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.6. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -219,6 +219,28 @@ defensa en modo **bloquear**:
   31 min, con el defensor observando.
 - Un primer intento se descartó por un error de coordinación (dos redes a la
   vez; bitácora 21).
+
+## 5.6 Resultado del 3.6: D4 = KNN (2026-11-17)
+
+Reproducción del lote de ajuste (6 sesiones, 37 ataques) con cada candidato en
+D4:
+
+| Candidato | Ataques bloqueados | Bloqueos sobre legítimos | Otros falsos bloqueos |
+|---|---|---|---|
+| LSTM | 37 / 37 | 0 | 0 |
+| KNN | 37 / 37 | 0 | 0 |
+
+**Regla (fijada antes y commiteada como código en 88e39d4):** ninguno domina →
+gana el conservador, **KNN**. Escrito en `config/defensa.yaml` antes de grabar
+el lote de evaluación.
+
+- En este lote ninguno de los dos se confundió con los pings que hicieron fallar
+  a la LSTM en la Parte 2: el lote de ajuste no logró discriminarlos, y en ese
+  caso la regla protege el lado conservador.
+- **Vivo = reproducción en las 6 sesiones** (1516 eventos, todos iguales).
+- Tiempos con el defensor completo: detección mediana 0,4–2,6 s según la vista
+  y bloqueo mediano 2,4–3,7 s en D1–D3 y 7,6 s en D4.
+- Corregida la métrica de "bloqueado" (bitácora 22).
 
 ## 6. Riesgos
 

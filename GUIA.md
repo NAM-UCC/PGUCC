@@ -883,6 +883,25 @@ docker compose exec mininet pgucc lotes --config config/experimento_defensa.yaml
 protegidos) y es reanudable igual que en la Parte 1. Estas sesiones llevan
 `origen: defensa` y nunca entran a un dataset de entrenamiento.
 
+### 11.7 Ajuste: KNN contra LSTM en D4
+
+```bash
+./lab trainer pgucc reproducir --lote ajuste --nombre ajuste-lstm --comparar
+./lab trainer pgucc reproducir --lote ajuste --d4 D4_KNN --nombre ajuste-knn
+```
+Se reproduce el lote de ajuste con cada candidato en D4 (las otras vistas no
+cambian). La regla, fijada antes de ver estos datos y escrita como código
+(`nucleo/seleccion.elegir_d4`), dice: gana el de **menos bloqueos sobre hosts
+legítimos** siempre que bloquee **al menos tantos ataques** como el otro; si
+ninguno domina, gana **KNN** (el conservador).
+
+**Resultado (2026-11-17):** empate, 37/37 ataques bloqueados y 0 bloqueos sobre
+legítimos cada uno → **KNN**. Queda escrito en `config/defensa.yaml` (vista D4,
+`modelo: D4_KNN`) y el detalle en
+`datos/modelos/dataset-v1/defensa/reproduccion/decision_d4.json`. Después de
+cambiar `defensa.yaml` hay que reiniciar el controlador
+(`docker compose restart controller`) para que precargue el modelo nuevo.
+
 ### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
 
 1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:

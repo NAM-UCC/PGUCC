@@ -20,6 +20,10 @@ from pgucc.nucleo import catalogo
 
 GRACIA_S = 4.0
 
+# Protocolo que usa cada ataque: un bloqueo lo cubre si corta ese protocolo o todo IP.
+PROTOCOLO = {"syn_flood": "tcp", "ack_flood": "tcp", "synack_flood": "tcp", "syn_flood_spoofed": "tcp",
+             "syn_low_rate": "tcp", "udp_flood": "udp", "icmp_flood": "icmp"}
+
 
 def intervalos(etiquetas: List[dict], fin_ts: float) -> List[dict]:
     por_host = defaultdict(list)
@@ -50,12 +54,20 @@ def evaluar(eventos: List[dict], etiquetas: List[dict], roles: Dict[str, str], f
                   and it["inicio"] <= e["ts"] <= it["fin"] + gracia_s]
         alertas = [e["ts"] for e in dentro if e["evento"] == "alerta" and e["vista"] == it["vista"]]
         bloqueos = [e for e in dentro if e["evento"] == "bloqueo"]
+        # ¿Ya estaba bloqueado al empezar? (un bloqueo anterior del mismo host,
+        # todavía vigente, que corta el protocolo de este ataque: p. ej. una
+        # reincidencia). Entonces su tráfico se descarta desde el primer paquete.
+        proto = PROTOCOLO[it["attack_type"]]
+        previo = [e for e in eventos if e["evento"] == "bloqueo" and e["host"] == it["host"]
+                  and e["ts"] < it["inicio"] <= e.get("hasta", e["ts"] + e.get("duracion_s", 0))
+                  and ("ip" in e["protocolos"] or proto in e["protocolos"])]
+        bloqueado = bool(bloqueos) or bool(previo)
+        t_b = 0.0 if previo else ((min(e["ts"] for e in bloqueos) - it["inicio"]) if bloqueos else None)
         ataques.append(dict(it, dur_s=it["fin"] - it["inicio"],
                             detectado=bool(alertas),
                             t_deteccion_s=(min(alertas) - it["inicio"]) if alertas else None,
-                            bloqueado=bool(bloqueos),
-                            t_bloqueo_s=(min(e["ts"] for e in bloqueos) - it["inicio"]) if bloqueos else None,
-                            vista_bloqueo=bloqueos[0]["vista"] if bloqueos else None))
+                            bloqueado=bloqueado, ya_bloqueado=bool(previo), t_bloqueo_s=t_b,
+                            vista_bloqueo=(previo or bloqueos)[0]["vista"] if bloqueado else None))
     falsos = []
     for e in eventos:
         if e["evento"] == "bloqueo" and not _atacando(ints, e["host"], e["ts"], gracia_s):

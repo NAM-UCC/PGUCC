@@ -32,7 +32,11 @@ vistas:
     bloquear: [ip]
     duracion_s: 60
   D4:                          # baja tasa: se parece a tráfico normal → más evidencia
-    modelo: D4                 # LSTM; compite con D4_KNN en el lote de ajuste (3.6)
+    # Decisión 3.6 (2026-11-17), con la regla fijada ANTES de ver el lote de
+    # ajuste (nucleo/seleccion.elegir_d4): KNN y LSTM empataron (37/37 ataques
+    # bloqueados, 0 bloqueos sobre legítimos) → ninguno domina → gana KNN, el
+    # conservador. Detalle: datos/modelos/dataset-v1/defensa/reproduccion/decision_d4.json
+    modelo: D4_KNN
     umbral: margen
     confirmar: 4
     bloquear: [tcp]

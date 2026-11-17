@@ -38,6 +38,17 @@ class TestEval(unittest.TestCase):
         self.assertEqual(s["por_vista"]["D1"]["bloqueados"], 1)
         self.assertEqual(s["falsos_bloqueos"], {"legítimo": 1, "atacante en reposo": 1})
 
+    def test_ya_bloqueado_por_un_bloqueo_anterior(self):
+        etiq = ETIQ + [est(150, "h2", 1, "ack_flood"), est(180, "h2")]
+        evs = [{"evento": "bloqueo", "ts": 54.0, "host": "h2", "vista": "D1", "protocolos": ["tcp"],
+                "duracion_s": 120, "hasta": 174.0}]
+        a = E.evaluar(evs, etiq, ROLES, 300)["ataques"][1]
+        self.assertEqual((a["bloqueado"], a["ya_bloqueado"], a["t_bloqueo_s"]), (True, True, 0.0))
+        # Un bloqueo de otro protocolo no cubre.
+        evs[0]["protocolos"] = ["udp", "icmp"]
+        a = E.evaluar(evs, etiq, ROLES, 300)["ataques"][1]
+        self.assertFalse(a["bloqueado"])
+
     def test_ataque_no_detectado(self):
         a = E.evaluar([], ETIQ, ROLES, 300)["ataques"][0]
         self.assertEqual((a["detectado"], a["bloqueado"], a["t_deteccion_s"]), (False, False, None))

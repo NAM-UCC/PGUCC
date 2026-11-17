@@ -36,6 +36,7 @@ plan).
 | 19 | 3.3 | 🔍 | Un hping3 envió solo el 16 % del tiempo | No: la validación rechazó la sesión, como debe |
 | 20 | 3.4 | 🔍 | Los modelos de una vista también disparan con ataques de OTRA familia | Bloqueos más amplios de lo necesario (siempre sobre atacantes); se mide en 3.7 |
 | 21 | 3.5 | 🖥️ | Dos redes Mininet a la vez: un `pingall` durante la grabación del lote de ajuste | No: se detuvo, se borró la sesión contaminada y se regrabó |
+| 22 | 3.6 | 🐛 | La métrica no contaba como bloqueado un ataque que empezaba con el host ya bloqueado | No: corregido antes de decidir D4 (empataban igual) |
 
 ---
 
@@ -278,6 +279,18 @@ plan).
 - **Lección:** en el contenedor de Mininet solo puede haber **una red a la
   vez**. Antes de lanzar algo que la levante, hay que comprobar que no haya otra
   corriendo (`pgrep -af "pgucc"`).
+
+### 22. 🐛 Un ataque con el host ya bloqueado no contaba como bloqueado (3.6) — *error del asistente*
+- **Qué pasó:** en el lote de ajuste, un ack_flood de h8 salió "detectado pero no
+  bloqueado", con puntaje 1,00 en todas sus ventanas. h8 había atacado dos veces
+  antes y tenía un bloqueo de tcp **vigente** (reincidencia: 120 s) cuando empezó
+  el tercer ataque. El motor, como corresponde, no repite un bloqueo vigente. La
+  métrica solo contaba bloqueos que **empezaban** dentro del ataque.
+- **Solución:** un ataque también cuenta como bloqueado (`ya_bloqueado`, tiempo
+  de bloqueo 0) si al empezar hay un bloqueo vigente del mismo host que corta su
+  protocolo. Con prueba unitaria.
+- **Impacto:** ninguno en la decisión de D4: con la métrica corregida los dos
+  candidatos bloquearon 37/37 y siguieron empatados.
 
 ---
 
