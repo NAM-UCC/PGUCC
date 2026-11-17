@@ -267,6 +267,11 @@ rx_bytes_por_pkt, tx_bytes_por_pkt, ratio_tx_rx_pkts`), `label` y la verdad
 
 ## 8. Problemas conocidos
 
+> **Una sola red a la vez.** `pingall`, `pgucc sesion`, `pgucc generar` y
+> `pgucc red` levantan Mininet con los mismos nombres de switches. Nunca
+> corras dos al mismo tiempo. Para ver si hay algo corriendo:
+> `docker compose exec mininet pgrep -af pgucc`.
+
 | Síntoma | Causa y solución |
 |---|---|
 | Sesiones `anomala`, lag de decenas de segundos, `RCU stall` en `journalctl -k` | La VM se congela. Con 4 vCPU (no 6) y sin la "tortuga" de Hyper-V en VirtualBox quedó estable |
@@ -274,6 +279,7 @@ rx_bytes_por_pkt, tx_bytes_por_pkt, ratio_tx_rx_pkts`), `label` y la verdad
 | `*** Error setting resource limits` | Aviso de Mininet dentro de Docker, inofensivo |
 | `ErrorMsg ... 1,5` en el log del controlador | Inofensivo (EPERM al conectar los switches) |
 | El generador se detiene por disco | Quedan menos de 2 GB: liberar espacio y relanzar, porque es reanudable |
+| Una grabación quedó colgada o se lanzó algo encima | `docker compose exec mininet sh -c 'pkill -INT -f "pgucc generar"'`; si no termina, `pkill -KILL`, y después `mn -c`. Borrar la sesión a medio grabar y relanzar (es reanudable) |
 | `datos/generar-v1.log` es de root | Se escribió desde el contenedor. Para borrarlo: `docker compose exec mininet rm /opt/pgucc/datos/generar-v1.log` |
 
 ---

@@ -35,6 +35,7 @@ plan).
 | 18 | 3.3 | 🐛 | Cargar los modelos al empezar la sesión frenaba al colector | No: la sesión de prueba se descartó y se corrigió |
 | 19 | 3.3 | 🔍 | Un hping3 envió solo el 16 % del tiempo | No: la validación rechazó la sesión, como debe |
 | 20 | 3.4 | 🔍 | Los modelos de una vista también disparan con ataques de OTRA familia | Bloqueos más amplios de lo necesario (siempre sobre atacantes); se mide en 3.7 |
+| 21 | 3.5 | 🖥️ | Dos redes Mininet a la vez: un `pingall` durante la grabación del lote de ajuste | No: se detuvo, se borró la sesión contaminada y se regrabó |
 
 ---
 
@@ -261,6 +262,22 @@ plan).
 - **Lección:** un detector entrenado "uno contra normal" no se comporta bien
   ante clases que nunca vio. Alternativas para trabajo futuro: incluir las otras
   familias como negativas en cada vista o usar un modelo multiclase.
+
+### 21. 🖥️ Dos redes Mininet a la vez (3.5) — *error del asistente*
+- **Qué pasó:** se lanzó la grabación del lote de ajuste encadenada a un
+  `pingall`. La comprobación de que había arrancado llegó antes de que existiera
+  el log, así que pareció que no había arrancado, y se corrió **otro**
+  `pingall` mientras empezaba la primera sesión. Las dos redes usan los mismos
+  nombres de switches (s11…s23): la sesión en curso pudo quedar contaminada.
+- **Cómo se detectó:** el vigilante del log mostró que la grabación sí había
+  empezado.
+- **Solución:** se detuvo el generador (Ctrl+C y, como se colgó, a la fuerza),
+  se limpió Mininet (`mn -c`), se borró la carpeta del lote a medio grabar, se
+  comprobó la red (pingall 0 %) y se regrabó desde cero. El log del intento
+  quedó como `datos/generar-ajuste-contaminado.log`.
+- **Lección:** en el contenedor de Mininet solo puede haber **una red a la
+  vez**. Antes de lanzar algo que la levante, hay que comprobar que no haya otra
+  corriendo (`pgrep -af "pgucc"`).
 
 ---
 
