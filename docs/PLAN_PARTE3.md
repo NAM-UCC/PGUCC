@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1. Las decisiones de la
+> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1, 3.2. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -99,7 +99,7 @@ Todo con intervalos por bootstrap de sesiones, y el lote de evaluación se mide
 | # | Incremento | Criterio de terminado |
 |---|---|---|
 | 3.1 | Motor puro + `defensa.yaml` + umbral con margen + detectores (sklearn, LSTM en numpy, estado por puerto). KNN de D4 re-finalizado para competir | Pruebas del motor (rachas, prioridad, reincidencia, protegidos, observar). Umbrales con margen calculados con entrenamiento: D3 queda en el hueco. Detectores dan los mismos puntajes que `final/` |
-| 3.2 | Reproducción sin VM (`pgucc reproducir`) | Sobre el lote de prueba de la Parte 1: las alarmas por ventana coinciden con las de `evaluar-final`. Decisiones razonables (con la LSTM, se ven los falsos bloqueos sobre pings) |
+| 3.2 | Reproducción sin VM (`pgucc reproducir`) | Corre de punta a punta sobre sesiones grabadas con el mismo camino que el defensor en vivo. **Cambio:** la prueba de humo se hace sobre el lote de ENTRENAMIENTO, no sobre el de prueba de la Parte 1, para que nada de ese lote influya en la elección de D4 |
 | 3.3 | Imagen del controller con sklearn 0.24 + app `defensor` en modo observar | Sesión en vivo con `decisiones.jsonl`; vivo = reproducción de la misma sesión. Lag del controller medido (cada ventana procesada en < 2 s) |
 | 3.4 | Bloqueo real (`OFPFlowMod` DROP por protocolo, temporal, reincidencia) | En una sesión corta: tras el bloqueo, el pcap de la víctima deja de recibir el ataque y el tráfico legítimo sigue. Al vencer, la regla desaparece sola |
 | 3.5 | `experimento_defensa.yaml` + lotes `ajuste` (6, se graban en modo observar) y `evaluacion` (10, en modo bloquear) | Planes con tasas más bajas, sin huellas compartidas con los lotes de la Parte 1. Lote de ajuste grabado |
@@ -126,6 +126,16 @@ Todo con intervalos por bootstrap de sesiones, y el lote de evaluación se mide
   diferencia ≤ 6e-16 en sklearn y ≤ 6e-8 en la LSTM (float32).
 - **No se usa el lote de prueba de la Parte 2 para afirmar que el margen
   "arregla" D3.** Eso se medirá con el lote nuevo.
+
+## 5.2 Resultado del 3.2 (2026-11-17)
+
+- `defensa/ventanas_vivo.py`, `defensa/reproducir.py`, `nucleo/defensa_eval.py`
+  y `pgucc reproducir`.
+- Prueba de humo sobre las 28 sesiones de **entrenamiento** (30 s, sin VM). Los
+  modelos se entrenaron con ellas, así que **no mide rendimiento**, solo que el
+  mecanismo funciona: 150 ataques; detección mediana 1–2 s (máximo 3,5 s);
+  bloqueo mediano 3–4 s en D1–D3 y 7 s en D4 (4 ventanas); 0 falsos bloqueos;
+  6 avisos sobre servidores protegidos que no se bloquearon.
 
 ## 6. Riesgos
 

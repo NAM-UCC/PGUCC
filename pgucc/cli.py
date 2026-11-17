@@ -21,6 +21,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc evaluar-final [--vista V]   evaluación ÚNICA en el lote de prueba
     pgucc lstm [--vista V] [--ventanas N]   experimento LSTM con los mismos pliegues (contenedor lstm)
     pgucc umbrales-defensa [--extra CARPETA]   umbrales con margen de los modelos del defensor (trainer)
+    pgucc reproducir (--lote L | CARPETA...) [--d4 CARPETA] --nombre N   modo observar sin VM (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -782,6 +783,96 @@ def _umbrales_defensa(args):
     return 0
 
 
+def _leer_jsonl(ruta):
+    import json
+    with open(ruta) as f:
+        return [json.loads(x) for x in f if x.strip()]
+
+
+def _sesiones_de(args, pr):
+    """Carpetas de sesión: las dadas, o las válidas de un lote."""
+    import glob
+    import json
+    import os
+    if args.carpetas:
+        return args.carpetas
+    out = []
+    for c in sorted(glob.glob(os.path.join(composicion.DATOS, "lotes", args.lote, "sesiones", "*"))):
+        try:
+            with open(os.path.join(c, "validacion.json")) as f:
+                if json.load(f).get("estado") != "ok":
+                    continue
+            with open(os.path.join(c, "sesion.json")) as f:
+                s = json.load(f)
+        except OSError:
+            continue
+        if s.get("estado") == "completa" and s.get("origen") in ("automatico", "defensa"):
+            out.append(c)
+    return out
+
+
+def _reproducir(args):
+    """Modo observar sin VM sobre sesiones grabadas."""
+    import json
+    import os
+
+    from pgucc.defensa import detectores as D
+    from pgucc.defensa import reproducir as R
+    from pgucc.nucleo import defensa_config, defensa_eval
+    from pgucc.nucleo.motor import Motor
+    pr = composicion.protocolo(args.protocolo)
+    de = composicion.defensa()
+    if args.d4:
+        vs = dict(de.vistas)
+        vs["D4"] = vs["D4"]._replace(modelo=args.d4)
+        de = de._replace(vistas=vs)
+    de = de._replace(modo="observar")
+    umbrales = D.leer_umbrales(os.path.join(composicion.carpeta_defensa(pr.dataset), "umbrales.json"))
+    destino = os.path.join(composicion.carpeta_defensa(pr.dataset), "reproduccion", args.nombre)
+    os.makedirs(destino, exist_ok=True)
+    print("modelos: " + ", ".join("{} {}".format(v, p.modelo) for v, p in de.vistas.items()))
+    evaluaciones = []
+    for c in _sesiones_de(args, pr):
+        with open(os.path.join(c, "sesion.json")) as f:
+            ses = json.load(f)
+        with open(os.path.join(c, "plan.json")) as f:
+            plan = json.load(f)
+        protegidos = {h for h, r in plan["roles"].items() if r == "victim"} | \
+            {s["host"] for s in plan["servidores"]}
+        dets = D.cargar(_carpeta_final(pr), de, umbrales)       # nuevos: la LSTM guarda historial
+        eventos, registro = R.reproducir(_leer_jsonl(os.path.join(c, "port_stats.jsonl")), dets,
+                                         Motor(de, protegidos))
+        ev = defensa_eval.evaluar(eventos, _leer_jsonl(os.path.join(c, "etiquetas.jsonl")),
+                                  plan["roles"], ses["fin_ts"])
+        ev.update(session_id=ses["session_id"], protegidos_lista=sorted(protegidos), ventanas=len(registro))
+        evaluaciones.append(ev)
+        a = ev["ataques"]
+        print("{:36} ataques {:2} | detectados {:2} | bloqueados {:2} | falsos bloqueos {:2} | protegidos {:2}".format(
+            ses["session_id"], len(a), sum(x["detectado"] for x in a), sum(x["bloqueado"] for x in a),
+            len(ev["falsos_bloqueos"]), len(ev["protegidos"])), flush=True)
+        with open(os.path.join(destino, ses["session_id"] + ".json"), "w") as f:
+            json.dump({"evaluacion": ev, "eventos": eventos}, f, ensure_ascii=False)
+    r = defensa_eval.resumen(evaluaciones)
+    r.update(modelos={v: p.modelo for v, p in de.vistas.items()}, sesiones=len(evaluaciones))
+    print("por vista:")
+    for v, x in r["por_vista"].items():
+        print("   {}  ataques {:3}  detectados {:3}  bloqueados {:3}  t detección mediana {} s (máx {})  "
+              "t bloqueo mediana {} s (máx {})".format(
+                  v, x["ataques"], x["detectados"], x["bloqueados"],
+                  _f(x["t_deteccion_mediana_s"]), _f(x["t_deteccion_max_s"]),
+                  _f(x["t_bloqueo_mediana_s"]), _f(x["t_bloqueo_max_s"])))
+    print("falsos bloqueos por rol: {} | avisos sobre servidores protegidos: {}".format(
+        r["falsos_bloqueos"] or "ninguno", r["protegidos"]))
+    with open(os.path.join(destino, "resumen.json"), "w") as f:
+        json.dump(r, f, indent=1, ensure_ascii=False)
+    print("guardado en " + destino)
+    return 0
+
+
+def _f(x):
+    return "-" if x is None else "{:.1f}".format(x)
+
+
 def _graficos(args):
     import os
 
@@ -977,6 +1068,14 @@ def parser():
     ud.add_argument("--extra", action="append", help="otra carpeta de final/ (p. ej. D4_KNN)")
     ud.add_argument("--protocolo")
     ud.set_defaults(func=_umbrales_defensa)
+
+    rp = sub.add_parser("reproducir", help="modo observar sin VM sobre sesiones grabadas (trainer)")
+    rp.add_argument("carpetas", nargs="*")
+    rp.add_argument("--lote", help="todas las sesiones válidas de este lote")
+    rp.add_argument("--d4", help="carpeta de final/ para D4 (p. ej. D4_KNN)")
+    rp.add_argument("--nombre", required=True, help="carpeta de salida en defensa/reproduccion/")
+    rp.add_argument("--protocolo")
+    rp.set_defaults(func=_reproducir)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")

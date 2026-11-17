@@ -760,6 +760,31 @@ LSTM en el lote de ajuste (3.6). Ese candidato se crea con:
 ./lab trainer pgucc finalizar --vista D4 --modelo KNN --destino D4_KNN
 ```
 
+### 11.3 Modo observar sin VM: reproducir sesiones grabadas
+
+```bash
+./lab trainer pgucc reproducir --lote entrenamiento --nombre humo-entrenamiento
+./lab trainer pgucc reproducir datos/lotes/<lote>/sesiones/<id> --nombre una
+./lab trainer pgucc reproducir --lote ajuste --d4 D4_KNN --nombre ajuste-knn   # (3.6)
+```
+Toma los **contadores crudos** grabados (`port_stats.jsonl`) y los pasa por el
+**mismo camino que el defensor en vivo**: contadores → ventanas de 2 s → las 7
+features → los 4 detectores → el motor de decisiones (en modo observar). No
+hace falta levantar la red.
+
+Después compara las decisiones con lo que pasó de verdad (`etiquetas.jsonl`).
+Por sesión muestra ataques, detectados, bloqueados, falsos bloqueos y avisos
+sobre servidores protegidos. Por vista, los **tiempos reales** de detección y
+de bloqueo, medidos desde el inicio real del ataque (incluyen la ventana de
+transición que la Parte 2 no veía).
+
+- `--lote L`: todas las sesiones válidas de ese lote.
+- `--d4 CARPETA`: usar otro modelo en D4 (por ejemplo `D4_KNN`).
+- Resultados en `datos/modelos/dataset-v1/defensa/reproduccion/<nombre>/`: un
+  JSON por sesión (eventos y evaluación) y `resumen.json`.
+
+Los servidores protegidos de cada sesión salen de su `plan.json`.
+
 ### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
 
 1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:
@@ -768,3 +793,7 @@ LSTM en el lote de ajuste (3.6). Ese candidato se crea con:
    dan lo mismo que por lotes.
 2. `./lab trainer pgucc umbrales-defensa --extra D4_KNN`: cinco filas. La columna
    `margen` queda entre `bajo` y `alto`.
+3. `./lab trainer pgucc reproducir --lote entrenamiento --nombre humo`: 28
+   sesiones en unos 30 s. Detecta y bloquea los ataques y no da falsos
+   bloqueos. Son sesiones de entrenamiento: esto prueba el mecanismo, no el
+   rendimiento.
