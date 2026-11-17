@@ -93,9 +93,11 @@ amplía para que lo haga cumplir.
 4. **Predicciones fuera de pliegue:** cada ventana de entrenamiento recibe una
    probabilidad de un modelo que nunca vio su sesión. De ahí salen todas las
    métricas.
-5. **Ganador por vista:** el mayor PR-AUC. Si su intervalo se pisa con el de un
-   modelo más liviano, gana el liviano (se puede explicar y pesa menos en el
-   controlador). La línea base puede ganar, y si gana se dice.
+5. **Ganador por vista** (regla ajustada el 2026-11-17, ver §4.1): se ordena por
+   la **PR-AUC del peor pliegue**, para que un buen promedio no esconda un
+   pliegue colapsado. Si dos modelos quedan a menos de 0,02, gana el de **menos
+   falsas alarmas sobre la víctima** y, si siguen empatados, el **más liviano**
+   (predicción por 1000 ventanas). La línea base puede ganar, y si gana se dice.
 6. **Umbral:** el que da FPR ≤ 1 % sobre las predicciones fuera de pliegue del
    ganador.
 7. **Modelo final:** el ganador, con sus hiperparámetros y su umbral, se
@@ -138,6 +140,15 @@ parte del 2.4:
   parecida a la del atacante. En D1, un tope de 1 % de falsas alarmas sobre la
   víctima deja a todos los modelos con recall ≤ 0,24. En D2–D4 la víctima casi
   no envía y el problema es menor.
+
+**Decisiones del usuario (2026-11-17), tras estos hallazgos:**
+1. Ganador por **peor pliegue**; empates (< 0,02) por falsas alarmas sobre la
+   víctima y luego por liviandad (§3, paso 5).
+2. **Víctima:** el tope de 1 % sigue siendo global. Las falsas alarmas sobre la
+   víctima se reportan siempre y desempatan. **Requisito para la Parte 3:** el
+   defensor no debe bloquear a la víctima (por ejemplo, confirmar antes de
+   bloquear o mirar hacia dónde converge el tráfico).
+3. **Features:** se mantienen las 7 para todos los modelos.
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 
