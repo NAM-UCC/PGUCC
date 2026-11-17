@@ -11,6 +11,7 @@ Se construye por partes. Parte 1 (datos): [`docs/PLAN_PARTE1.md`](docs/PLAN_PART
 Parte 2 (modelos): [`docs/PLAN_PARTE2.md`](docs/PLAN_PARTE2.md), construida.
 Arquitectura: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 Formato de los datos: [`docs/CONTRATO_DATOS.md`](docs/CONTRATO_DATOS.md).
+Errores, equivocaciones y hallazgos (para la tesis): [`docs/BITACORA_ERRORES.md`](docs/BITACORA_ERRORES.md).
 
 ## Requisitos
 

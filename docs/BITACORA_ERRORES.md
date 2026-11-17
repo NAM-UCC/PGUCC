@@ -1,0 +1,219 @@
+# Bitácora de errores, equivocaciones y hallazgos
+
+> Registro honesto de lo que salió mal o se corrigió durante el proyecto: qué
+> pasó, cómo se detectó, qué impacto tuvo, cómo se resolvió y qué se aprendió.
+> Sirve para la documentación de la tesis (capítulos de metodología,
+> limitaciones y lecciones aprendidas). Se actualiza en cada parte.
+>
+> Incluye los errores propios del asistente (Claude), marcados como tales.
+
+**Tipos:** 🧭 de método o diseño (cambian conclusiones) · 🐛 de código ·
+🖥️ de entorno · 🔍 hallazgo sobre los datos (no es un error, pero cambió el
+plan).
+
+## Resumen
+
+| # | Parte | Tipo | Qué | ¿Afectó resultados publicados? |
+|---|---|---|---|---|
+| 1 | 1.3 | 🖥️ | La VM se congelaba con 6 vCPU | No: se detectó antes de grabar el dataset |
+| 2 | 1.3 | 🐛 | El vigilante de lag no veía los congelamientos | No: corregido antes del dataset |
+| 3 | 1.4 | 🖥️ | El colector Ryu corre sin root y no podía escribir | No |
+| 4 | 1.5 | 🔍 | hping3 entrega 0,5–0,7× la tasa pedida | Sí, y se resolvió por diseño: se reporta la tasa real |
+| 5 | 1.4 | 🖥️ | `ErrorMsg 1,5` del controlador | No (inofensivo, sin investigar a fondo) |
+| 6 | 2.2 | 🧭 | La regla del umbral gastaba todas las falsas alarmas permitidas | No: corregido antes de elegir modelos |
+| 7 | 2.2 | 🔍 | Los árboles no extrapolan a tasas no vistas (D3) | Cambió la regla del ganador |
+| 8 | 2.2 | 🔍 | La víctima se parece al atacante en floods TCP (D1) | Pasa como requisito a la Parte 3 |
+| 9 | 2.2 | 🧭 | Hipótesis: "features en proporción ayudan a los árboles" | Refutada por experimento |
+| 10 | 2.3–2.4 | 🧭 | La regla del "peor pliegue" separa modelos que el bootstrap no distingue | Sí: llevó a la decisión declarada en D1 |
+| 11 | 2.5 | 🧭 | El modelo de la regla en D1 (DT) perdía un ataque completo | Sí: D1 pasó a HGB (declarado) |
+| 12 | 2.6 | 🧭 | **El umbral no deja margen** hacia ataques más suaves (D3 en prueba) | **Sí: recall 0,533 en D3 de prueba** |
+| 13 | 2.7 | 🧭 | Posible fuga propia de la LSTM (máscara de ventanas ausentes) | No: se comprobó que no filtra |
+| 14 | 2.7 | 🔍 | La LSTM confunde pings sostenidos con SYN lento | **Sí: 33 falsas alarmas sobre legítimos en D4 de prueba** |
+| 15 | 2.7 | 🐛 | `robustez` marcaba como "indistinguibles" a modelos mejores que el ganador | No: hasta entonces todos los rivales eran peores |
+| 16 | 2.x | 🐛 | Errores menores de código y de pruebas | No (lista abajo) |
+
+---
+
+## Parte 1: red y generación del dataset
+
+### 1. 🖥️ La VM se congelaba con 6 vCPU (2026-11-16)
+- **Qué pasó:** en 3 de 3 corridas de prueba la VM (VirtualBox sobre Ryzen 7
+  5800X) se congeló entre 6 y 122 s. `journalctl -k` mostraba *RCU stall* y
+  *Long readout interval*. Con eso casi todas las sesiones habrían salido
+  `anomala`.
+- **Cómo se detectó:** el vigilante de lag (después de corregir el error 2) y
+  los logs del kernel.
+- **Solución:** el usuario bajó la VM a **4 vCPU** y revisó la "tortuga" de
+  VirtualBox (Hyper-V). Después, 3 de 3 corridas limpias (lag máximo 0,04 s) y
+  0 RCU stalls. En la corrida grande, lag máximo de unos 0,14 s.
+- **Lección:** en un laboratorio virtualizado, el reloj de la VM no es
+  confiable si el anfitrión la desprograma. Hay que medirlo en cada sesión y
+  descartar las sesiones afectadas (`anomala`).
+
+### 2. 🐛 El vigilante de lag no veía los congelamientos (2026-11-16)
+- **Qué pasó:** la primera versión medía solo cuánto se pasaba el `sleep` y no
+  la vuelta completa del bucle. Un congelamiento de **64 s** pasó sin aviso.
+- **Solución:** medir la vuelta completa del bucle (`nucleo/vigilante.py`).
+- **Lección:** al medir un efecto, hay que medirlo donde se produce, no en un
+  sustituto.
+
+### 3. 🖥️ El colector Ryu no podía escribir los port stats (1.4)
+- **Qué pasó:** el contenedor del controlador corre como uid 1000 (no root) y
+  `datos/` lo crea el grabador, que corre como root en Mininet.
+- **Solución:** el grabador **pre-crea** `port_stats.jsonl` y se lo cede al
+  dueño de `datos/` antes de avisar al colector.
+
+### 4. 🔍 hping3 entrega menos de lo que se le pide (1.5)
+- **Qué pasó:** a 1000 pps nominales, hping3 envía ~0,7×; a 3000, ~0,52×. Igual
+  en los cuatro protocolos.
+- **Impacto:** la tasa nominal (`rate_pps`) **no describe** el tráfico real.
+- **Solución por diseño:** se mide `pps_real` en el pcap y se reporta esa. La
+  nominal es solo metadato y nunca feature.
+
+### 5. 🖥️ `ErrorMsg 1,5` en el log del controlador (1.4)
+- EPERM al conectar cada switch. Viene de antes del colector y la red funciona
+  (pingall 0 % de pérdida). **No se investigó a fondo**: queda como pendiente
+  menor.
+
+---
+
+## Parte 2: modelos
+
+### 6. 🧭 La regla del umbral gastaba todas las falsas alarmas permitidas (2.2) — *error del asistente*
+- **Qué pasó:** la primera regla era "el **menor** umbral con FPR ≤ 1 %". En D3,
+  la LR detectaba el 100 % de los ataques, pero con precisión 0,575: bajaba el
+  umbral hasta agotar el 1 % de falsas alarmas aunque no hiciera falta.
+- **Cómo se detectó:** revisando la primera tabla de resultados (recall 1,0 con
+  precisión 0,575 y 58 falsas alarmas sobre la víctima).
+- **Solución:** entre los umbrales con FPR ≤ 1 %, el de **máximo recall** y, a
+  igualdad, el **más alto** (`nucleo/umbral.py`). Con pruebas por fuerza bruta.
+- **Pero:** esta corrección tuvo un efecto secundario que apareció al final
+  (error 12).
+
+### 7. 🔍 Los árboles no extrapolan a tasas no vistas (2.2)
+- **Qué pasó:** en D3, DT y HGB sacaron PR-AUC 0,79 global, pero **0,016** en un
+  pliegue. Ese pliegue tenía la sesión entrenamiento-001, que ataca a 618 pps;
+  las demás atacan a 876–1689. Sin ella, el árbol corta por encima de 618 y no
+  la reconoce.
+- **Impacto:** se cambió la regla del ganador al **peor pliegue** (sugerencia de
+  una revisión externa).
+- **Lección:** los ataques **más lentos** que los del entrenamiento son el punto
+  débil de varios modelos. Reaparece en el error 12.
+
+### 8. 🔍 La víctima se parece al atacante en los floods TCP (2.2)
+- **Qué pasó:** en syn/ack/synack floods, la víctima responde con paquetes de
+  54–58 B a una tasa parecida a la del atacante. Mirando solo los contadores
+  de su puerto se confunden. Con un tope de 1 % de falsas alarmas sobre la
+  víctima, ningún modelo de D1 pasaba de 24 % de detección.
+- **Decisión:** la víctima se cuenta aparte y desempata. **Requisito para la
+  Parte 3:** el defensor no debe bloquearla, porque eso completaría el ataque.
+
+### 9. 🧭 Hipótesis refutada: "features en proporción ayudan a los árboles" (2.2)
+- Usar solo las 3 features de cociente mejoró el peor pliegue de los árboles en
+  D1 y D4, pero **no** arregló D3 y empeoró LR, SVC y MLP (D4 SVC 0,910 →
+  0,441). Causa: `ratio_tx_rx_pkts` **también depende de la tasa**. Se
+  mantuvieron las 7 features.
+
+### 10. 🧭 El "peor pliegue" separa modelos que el bootstrap no distingue (2.4)
+- **Qué pasó:** con 5–6 sesiones por pliegue, diferencias de peor pliegue como
+  0,858 (DT) contra 0,810 (HGB) en D1 **no** se confirman con el bootstrap
+  (diferencia −0,053 [−0,144, +0,001]).
+- **Se probó una variante** (empate = indistinguibles por bootstrap): mejoraba
+  D1 pero elegía en D4 un árbol con un pliegue de 0,663. Se descartó.
+- **Decisión del usuario:** mantener la regla para no ajustarla después de ver
+  los resultados.
+- **Lección:** con pocas sesiones, una regla de selección basada en un solo
+  número (el peor pliegue) es frágil. Los intervalos deben acompañar siempre a
+  la elección.
+
+### 11. 🧭 El modelo de la regla en D1 perdía un ataque completo (2.5)
+- **Qué pasó:** con métricas por evento, DT (el ganador de la regla) no detectaba
+  un synack_flood con **4 atacantes** simultáneos (sesión 001) ni un ack_flood
+  lento: 49/54 ataques. HGB detectaba 53/54 con menos falsas alarmas.
+- **Decisión del usuario:** D1 pasa a HGB, **declarado** en
+  `config/decisiones_modelado.yaml`, antes de mirar el lote de prueba.
+- **Lección:** las métricas por ventana no bastan para elegir un detector. Las
+  métricas por evento deberían haber entrado **en la regla** desde el
+  principio, no solo en el análisis posterior.
+
+### 12. 🧭 El umbral no deja margen hacia ataques más suaves (2.6) — *error del asistente*
+- **Qué pasó:** en el lote de prueba, la LR de D3 tuvo PR-AUC **1,000** (ordena
+  perfecto) pero recall **0,533**. La sesión prueba-001 ataca a **371 pps**,
+  más lento que todo el entrenamiento (mínimo 618). La LR la puntúa 0,83–0,86,
+  muy por encima de toda ventana normal (máximo 0,54), pero el umbral quedó en
+  **0,888**: el borde inferior de los ataques vistos.
+- **Causa:** la corrección del error 6 ("a igual recall, el umbral más alto")
+  pone el umbral **pegado** al ataque más débil conocido y no deja margen. Con
+  un umbral en cualquier punto entre 0,54 y 0,83 se habría detectado todo sin
+  falsas alarmas.
+- **Impacto:** el ataque se detectó igual, pero a los **24 s** (1 de 36
+  ventanas).
+- **Por qué no se corrigió:** cambiar el umbral mirando el lote de prueba
+  invalidaría la evaluación final. Se reporta tal cual.
+- **Lección / requisito para la Parte 3:** elegir el umbral **dentro del hueco**
+  entre la ventana normal más alta y el ataque más bajo (por ejemplo, en el
+  punto medio) y validarlo con datos nuevos.
+
+### 13. 🧭 Posible fuga propia de la LSTM (2.7) — *riesgo del asistente, descartado*
+- **Riesgo:** las secuencias marcan con `presente = 0` las ventanas ausentes, y
+  las de **transición** (quitadas por la fusión) caen justo al empezar y
+  terminar cada ataque. El plan anticipaba armar las secuencias desde los
+  `maestro.csv` de cada sesión y se usaron las vistas filtradas.
+- **Comprobación:** la columna `presente` sola da PR-AUC 0,016 (= azar). La
+  ventana anterior falta en el 3,5 % de los positivos y en el 3,5 % de los
+  negativos. Con etiquetas desplazadas la LSTM cae a 0,034. **No hay fuga.**
+- **Lección:** cada tipo de modelo nuevo necesita sus **propias** pruebas de
+  fuga, porque puede ver cosas que los demás no ven.
+
+### 14. 🔍 La LSTM confunde pings sostenidos con SYN lento (2.7)
+- **Qué pasó:** en validación, la LSTM fue la mejor de D4 (0,56 episodios de
+  falsa alarma por hora) y se eligió (declarado). En el lote de prueba detectó
+  todo, pero dio **33 falsas alarmas sobre usuarios legítimos**, 21 de ellas
+  sobre **pings sostenidos** (~5 pps de ~90 B). Es el mismo patrón ("pocos
+  paquetes chicos, sin parar") que aprendió para el ataque lento.
+- **Por qué no se volvió a KNN:** sería elegir con el lote de prueba.
+- **Requisito para la Parte 3:** comparar KNN y LSTM en D4 con sesiones
+  **nuevas**.
+- **Lección:** un modelo que ve el tiempo aprende patrones de **persistencia**,
+  y el tráfico legítimo también puede ser persistente. El lote de prueba
+  encontró algo que la validación no mostró: por eso existe.
+
+### 15. 🐛 `robustez` marcaba mal a los "indistinguibles" (2.7) — *error del asistente*
+- **Qué pasó:** la condición era "extremo inferior del intervalo de la
+  diferencia ≤ 0". Así, un modelo **mejor** que el ganador (diferencia
+  negativa, como la LSTM en D4) salía como "indistinguible".
+- **Correcta:** el intervalo **cruza** el 0 (bajo ≤ 0 ≤ alto).
+- **Impacto:** ninguno en resultados previos, porque hasta la LSTM todos los
+  rivales eran peores que el ganador.
+
+### 16. 🐛 Errores menores de código y de pruebas (Parte 2) — *del asistente*
+| Dónde | Qué | Cómo se detectó |
+|---|---|---|
+| `nucleo/eventos.py` | La mediana de [0, 4] daba 0 por redondeo bancario | Prueba unitaria; se usó percentil con interpolación |
+| `nucleo/umbral.py` (1.ª versión) | Lógica enredada para empates | Revisión propia; reescrita con una regla simple y probada |
+| `modelado/artefactos.py` | Una sustitución de texto no aplicó (el docstring no coincidía) | Revisión del archivo |
+| `cli.py` | Un apaño temporal (`mod_base_desc`) para la descripción de la línea base | Revisión propia; se reemplazó por un campo en `finalizar` |
+| `modelado/graficos.py` | Forzar el modo sin pantalla de matplotlib impedía ver gráficos en Jupyter | Al diseñar el notebook; solo se fuerza fuera de Jupyter |
+| Gráficos | Textos encimados (leyendas, "azar", anotaciones) | Revisión visual de cada PNG |
+| Pruebas | 3 expectativas mal planteadas (BASE empata y gana por liviana; secuencia con hueco; mediana) | Las pruebas fallaron; el código estaba bien |
+| `docker/lstm.Dockerfile` | `--index-url` de PyTorch no tenía `flit_core` | Falló la construcción; se usó `--extra-index-url` + `torch==…+cpu` |
+| `modelado/catalogo.py` | Aviso de sklearn 1.x por importar `enable_hist_gradient_boosting` | Salida del contenedor lstm; solo se importa en 0.24 |
+| SVC con etiquetas desplazadas | Tardaba ~1 min por corrida (datos sin estructura) | Se detuvo; las pruebas anti-fuga usan LR y RF |
+
+---
+
+## Lecciones generales para la tesis
+
+1. **Separar por sesión cambió todo.** El proyecto anterior mezclaba filas de
+   una misma sesión entre entrenamiento y prueba. Aquí, una prueba con datos
+   sintéticos muestra que un modelo que solo "reconoce la sesión" no aprende
+   nada.
+2. **Decidir antes de mirar.** Las dos decisiones declaradas (D1 y D4) se
+   tomaron con validación y quedaron escritas con fecha y motivo antes de usar
+   el lote de prueba. Los resultados malos de prueba (errores 12 y 14) **no** se
+   corrigieron mirando la prueba.
+3. **El lote de prueba sirvió:** encontró dos problemas (12 y 14) que la
+   validación no mostró.
+4. **Los ataques lentos** son el punto débil recurrente (errores 7 y 12): hay
+   que incluirlos en la generación.
+5. **Medir por evento**, no solo por ventana (error 11).
