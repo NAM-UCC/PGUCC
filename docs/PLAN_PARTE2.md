@@ -214,6 +214,16 @@ A tener en cuenta para el 2.4:
   Es una cota inferior, porque la ventana de transición no está en el dataset.
   La latencia real (2–4 s) se mide en la Parte 3.
 
+**Decisión del usuario (2026-11-17): D1 pasa a HGB, declarado.** La regla
+elegía DT, pero el análisis por evento mostró que DT pierde un ataque completo
+y el bootstrap ya los daba por equivalentes. Queda en
+`config/decisiones_modelado.yaml` (versionado en git, con fecha y motivo), y la
+evaluación final, los gráficos y `pgucc errores` usan el **modelo elegido**. Si
+algún día la regla deja de elegir DT en D1, el sistema avisa en lugar de
+aplicar la decisión a ciegas. Se decidió antes de tocar el lote de prueba.
+
+**Modelos que van a la evaluación final:** D1 HGB, D2 MLP, D3 LR, D4 KNN.
+
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 
 | # | Incremento | Criterio de terminado |

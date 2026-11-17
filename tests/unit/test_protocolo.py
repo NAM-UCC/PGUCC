@@ -42,5 +42,35 @@ class TestProtocolo(unittest.TestCase):
         self.assertEqual(len(p.sha256), 64)
 
 
+class TestDecisiones(unittest.TestCase):
+    DEC = {"D1": {"modelo": "HGB", "regla_elegia": "DT", "fecha": "2026-11-17", "motivo": "x"}}
+
+    def test_validas_y_elegido(self):
+        d = P.decisiones_desde_dict(self.DEC)
+        self.assertEqual(P.elegido("D1", "DT", d), "HGB")
+        self.assertEqual(P.elegido("D2", "MLP", d), "MLP")
+        self.assertEqual(P.decisiones_desde_dict(None), {})
+
+    def test_la_regla_cambio(self):
+        # Si la regla ya no elige lo que decía la decisión, hay que revisarla.
+        with self.assertRaises(P.ErrorProtocolo):
+            P.elegido("D1", "RF", P.decisiones_desde_dict(self.DEC))
+
+    def test_invalidas(self):
+        for d in ({"D9": self.DEC["D1"]}, {"D1": {"modelo": "HGB"}},
+                  {"D1": dict(self.DEC["D1"], motivo="  ")}, ["D1"]):
+            with self.assertRaises(P.ErrorProtocolo, msg=str(d)):
+                P.decisiones_desde_dict(d)
+
+    def test_archivo_del_repo(self):
+        try:
+            from pgucc.adaptadores import yaml_archivo
+        except ImportError:
+            self.skipTest("sin pyyaml")
+        raiz = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        d = yaml_archivo.cargar_decisiones(os.path.join(raiz, "config", "decisiones_modelado.yaml"))
+        self.assertEqual(d["D1"]["modelo"], "HGB")
+
+
 if __name__ == "__main__":
     unittest.main()

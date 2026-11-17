@@ -54,3 +54,33 @@ def desde_dict(d: dict, sha256: str = "") -> Protocolo:
             sorted(vistas.NOMBRES)))
     return Protocolo(d["dataset"], d["lote_entrenamiento"], d["lote_prueba"], d["semilla"],
                      d["k_externo"], d["k_interno"], float(d["tope_fpr"]), tuple(vs), sha256)
+
+
+def decisiones_desde_dict(d) -> dict:
+    """config/decisiones_modelado.yaml validado: {vista: {modelo, regla_elegia,
+    fecha, motivo}}. Vacío si no hay excepciones."""
+    if d is None:
+        return {}
+    if not isinstance(d, dict):
+        raise ErrorProtocolo("las decisiones deben ser un mapa vista -> decisión")
+    out = {}
+    for v, dec in d.items():
+        if v not in vistas.NOMBRES:
+            raise ErrorProtocolo("decisión sobre una vista desconocida: {!r}".format(v))
+        if not isinstance(dec, dict) or set(dec) != {"modelo", "regla_elegia", "fecha", "motivo"}:
+            raise ErrorProtocolo("{}: la decisión necesita modelo, regla_elegia, fecha y motivo".format(v))
+        if not all(isinstance(dec[k], str) and dec[k].strip() for k in dec):
+            raise ErrorProtocolo("{}: los campos de la decisión no pueden estar vacíos".format(v))
+        out[v] = dict(dec)
+    return out
+
+
+def elegido(vista: str, ganador_regla: str, decisiones: dict) -> str:
+    """El modelo que va a la evaluación final: la decisión declarada si existe;
+    si no, el de la regla."""
+    d = decisiones.get(vista)
+    if d and d["regla_elegia"] != ganador_regla:
+        raise ErrorProtocolo("{}: la decisión dice que la regla elegía {} pero hoy elige {}; "
+                             "revisa config/decisiones_modelado.yaml".format(
+                                 vista, d["regla_elegia"], ganador_regla))
+    return d["modelo"] if d else ganador_regla

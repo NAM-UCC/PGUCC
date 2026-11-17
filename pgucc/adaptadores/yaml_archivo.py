@@ -35,3 +35,12 @@ def cargar_protocolo(ruta):
     with open(ruta, "rb") as f:
         crudo = f.read()
     return protocolo.desde_dict(yaml.safe_load(crudo), hashlib.sha256(crudo).hexdigest())
+
+
+def cargar_decisiones(ruta):
+    """Excepciones declaradas al ganador de la regla (vacío si no existe el archivo)."""
+    import os
+    if not os.path.exists(ruta):
+        return {}
+    with open(ruta) as f:
+        return protocolo.decisiones_desde_dict(yaml.safe_load(f))

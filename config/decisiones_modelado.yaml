@@ -1,0 +1,18 @@
+# Decisiones declaradas sobre el modelo de cada vista (Parte 2).
+# Por defecto, el modelo de una vista es el que elige la regla de
+# pgucc/nucleo/seleccion.py (datos/modelos/<dataset>/anidado/seleccion.json).
+# Cada excepción va aquí, con la fecha, lo que elegía la regla y el motivo, y
+# se reporta en la tesis. Solo se pueden decidir ANTES de mirar el lote de prueba.
+
+D1:
+  modelo: HGB
+  regla_elegia: DT
+  fecha: "2026-11-17"
+  motivo: >-
+    El análisis por evento (2.5) mostró que DT no detecta un ataque completo
+    (synack_flood con 4 atacantes, sesión entrenamiento-001) ni un ack_flood
+    lento: 49/54 ataques. HGB detecta 53/54 (98 %) con menos episodios de falsa
+    alarma (0,28/h contra 0,44/h) y menos falsas alarmas sobre la víctima (53
+    contra 146). El bootstrap por sesión ya los daba por equivalentes en PR-AUC
+    (diferencia DT − HGB −0,053 [−0,144, +0,001]). Decidido antes de tocar el
+    lote de prueba.

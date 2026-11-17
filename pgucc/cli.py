@@ -428,11 +428,13 @@ def _errores(args):
         oof = pd.read_csv(os.path.join(base, v + "_oof.csv.gz"))
         df = datos.cargar_vista(composicion.carpeta_dataset(pr.dataset), v, pr.lote_entrenamiento)
         t = errores.unir(oof, df)
-        m = args.modelo or doc["seleccion"]["ganador"]
+        from pgucc.nucleo import protocolo as PR
+        elegido = PR.elegido(v, doc["seleccion"]["ganador"], composicion.decisiones())
+        m = args.modelo or elegido
         a = errores.analizar(t, m, doc["modelos"][m]["umbral"])
         e, fa = a["eventos"], a["falsas_alarmas"]
         print("== {} · {}{}: {}/{} ataques detectados ({:.0%}); latencia mediana {} s, p90 {} s, "
-              "máx {} s".format(v, m, " (ganador)" if m == doc["seleccion"]["ganador"] else "",
+              "máx {} s".format(v, m, " (elegido)" if m == elegido else "",
                                 e["detectados"], e["eventos"], e["frac_detectados"] or 0,
                                 e["latencia_mediana_s"], e["latencia_p90_s"], e["latencia_max_s"]))
         print("   falsas alarmas: {} ventanas en {} episodios sobre {:.1f} h de puerto "
@@ -477,7 +479,8 @@ def _graficos(args):
     from pgucc.modelado import graficos
     pr = composicion.protocolo(args.protocolo)
     carpeta = composicion.carpeta_modelos(pr.dataset)
-    res = graficos.Resultados(carpeta, composicion.carpeta_dataset(pr.dataset))
+    res = graficos.Resultados(carpeta, composicion.carpeta_dataset(pr.dataset),
+                              composicion.decisiones())
     destino = os.path.join(carpeta, "graficos")
     for r in graficos.exportar_todo(res, composicion.carpeta_dataset(pr.dataset), destino,
                                     pr.tope_fpr):

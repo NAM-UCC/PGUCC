@@ -55,9 +55,10 @@ def _leer(ruta):
 class Resultados:
     """Acceso a los archivos de datos/modelos/<dataset>/."""
 
-    def __init__(self, carpeta_modelos, carpeta_dataset=None):
+    def __init__(self, carpeta_modelos, carpeta_dataset=None, decisiones=None):
         self.c = carpeta_modelos
         self.d = carpeta_dataset
+        self.decisiones = decisiones or {}
 
     def anidado(self, v):
         return _leer(os.path.join(self.c, "anidado", v + ".json"))
@@ -75,7 +76,9 @@ class Resultados:
         return _leer(os.path.join(self.c, "anidado", "errores", v + ".json"))
 
     def ganador(self, v):
-        return self.anidado(v)["seleccion"]["ganador"]
+        """El modelo elegido: el de la regla, salvo decisión declarada."""
+        from pgucc.nucleo import protocolo
+        return protocolo.elegido(v, self.anidado(v)["seleccion"]["ganador"], self.decisiones)
 
 
 def _color(m, ganador):
@@ -93,7 +96,7 @@ def comparacion(res):
     fig, ejes = _rejilla_2x2(7.5)
     for v, ax in ejes.items():
         doc = res.anidado(v)
-        g = doc["seleccion"]["ganador"]
+        g = res.ganador(v)
         orden = doc["seleccion"]["orden"][::-1]
         for i, m in enumerate(orden):
             r = doc["modelos"][m]
@@ -108,7 +111,9 @@ def comparacion(res):
                 t.set_color(GANADOR)
                 t.set_fontweight("bold")
         ax.set_xlim(0, 1.03)
-        ax.set_title("{}  —  gana {}".format(TITULOS[v], g), loc="left")
+        regla = doc["seleccion"]["ganador"]
+        ax.set_title("{}  —  {}".format(TITULOS[v], "gana {}".format(g) if g == regla else
+                                         "elegido {} (la regla daba {})".format(g, regla)), loc="left")
         ax.grid(axis="y", visible=False)
     ejes["D3"].set_xlabel("PR-AUC")
     ejes["D4"].set_xlabel("PR-AUC")
@@ -116,7 +121,7 @@ def comparacion(res):
         plt.Line2D([], [], marker="o", ls="", color=TINTA_2, ms=7, mec=FONDO, label="global"),
         plt.Line2D([], [], marker="o", ls="", color=FONDO, ms=7, mec=TINTA_2, mew=2,
                    label="peor pliegue (ordena)"),
-        plt.Line2D([], [], color=GANADOR, lw=3, label="ganador"),
+        plt.Line2D([], [], color=GANADOR, lw=3, label="elegido"),
         plt.Line2D([], [], color=BASE, lw=3, label="línea base"),
         plt.Line2D([], [], color=OTRO, lw=3, label="otros modelos")],
         loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.0))
@@ -152,7 +157,7 @@ def curvas_pr(res, tope_fpr=0.01):
         ejes[v].set_xlabel("recall (ventanas de ataque detectadas)")
     for v in ("D1", "D3"):
         ejes[v].set_ylabel("precisión (alarmas que eran ataque)")
-    fig.legend(handles=[plt.Line2D([], [], color=GANADOR, lw=3, label="ganador de la vista"),
+    fig.legend(handles=[plt.Line2D([], [], color=GANADOR, lw=3, label="modelo elegido"),
                         plt.Line2D([], [], color=BASE, lw=3, label="línea base (una feature)"),
                         plt.Line2D([], [], marker="o", ls="", color=GANADOR, ms=8, mec=FONDO,
                                    label="punto de operación (≤ {:g} % de falsas alarmas)".format(
@@ -170,7 +175,7 @@ def intervalos(res):
     fig, ejes = _rejilla_2x2(7.5)
     for v, ax in ejes.items():
         rb = res.robustez(v)
-        g = rb["ganador"]
+        g = res.ganador(v)
         orden = sorted(rb["modelos"], key=lambda m: rb["modelos"][m]["pr_auc"])
         for i, m in enumerate(orden):
             info = rb["modelos"][m]
@@ -195,7 +200,7 @@ def intervalos(res):
         ax.grid(axis="y", visible=False)
     for v in ("D3", "D4"):
         ejes[v].set_xlabel("PR-AUC (punto) e intervalo al 95 % (barra)")
-    fig.suptitle("¿La diferencia es real?  ≈ = indistinguible del ganador (el intervalo de la diferencia cruza 0)",
+    fig.suptitle("¿La diferencia es real?  ≈ = indistinguible del ganador de la regla (el intervalo de la diferencia cruza 0)",
                  fontweight="bold", color=TINTA)
     fig.tight_layout()
     return fig
@@ -242,7 +247,7 @@ def victima(res):
     fig, ejes = _rejilla_2x2()
     for v, ax in ejes.items():
         doc = res.anidado(v)
-        g = doc["seleccion"]["ganador"]
+        g = res.ganador(v)
         orden = sorted(doc["modelos"], key=lambda m: doc["modelos"][m]["fp_victima"])
         vals = [doc["modelos"][m]["fp_victima"] for m in orden]
         ax.barh(range(len(orden)), vals, color=[_color(m, g) for m in orden], height=0.7,
@@ -364,7 +369,7 @@ def errores_ganador(res):
     a1.set_yticklabels([f[0] for f in filas_t])
     a1.set_xlim(0, 105)
     a1.set_xlabel("%")
-    a1.set_title("Ganadores: detección por tipo de ataque", loc="left")
+    a1.set_title("Elegidos: detección por tipo de ataque", loc="left")
     a1.legend(loc="upper center", bbox_to_anchor=(0.45, -0.14), ncol=2)
     a1.grid(axis="y", visible=False)
     y2 = range(len(filas_r))[::-1]
@@ -374,9 +379,9 @@ def errores_ganador(res):
     a2.set_yticks(list(y2))
     a2.set_yticklabels([f[0] for f in filas_r])
     a2.set_xlabel("ventanas normales en alarma")
-    a2.set_title("Ganadores: ¿sobre quién caen las falsas alarmas?", loc="left")
+    a2.set_title("Elegidos: ¿sobre quién caen las falsas alarmas?", loc="left")
     a2.grid(axis="y", visible=False)
-    fig.suptitle("Análisis de errores de los ganadores (ninguna falsa alarma sobre tráfico legítimo ni flash crowd)",
+    fig.suptitle("Análisis de errores de los modelos elegidos (ninguna falsa alarma sobre tráfico legítimo ni flash crowd)",
                  fontweight="bold", color=TINTA)
     fig.tight_layout()
     return fig

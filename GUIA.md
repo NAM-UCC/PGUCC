@@ -462,6 +462,13 @@ estaría eligiendo la combinación que mejor le va a esa sesión.
 
 La línea base compite como uno más. Si gana, se dice.
 
+**Decisiones declaradas:** `config/decisiones_modelado.yaml` registra las
+excepciones a la regla, con fecha, el modelo que elegía la regla y el motivo.
+Hoy hay una: en D1 se usa HGB en lugar de DT, por el análisis por evento
+(10.11). La evaluación final, los gráficos y `pgucc errores` usan el **modelo
+elegido**. Si la regla deja de elegir lo que dice el archivo, el sistema avisa
+con un error en lugar de aplicar la decisión a ciegas.
+
 La salida, por vista, muestra la tabla ordenada por peor pliegue, la línea
 `GANADOR D?: <modelo> (motivo)` y los hiperparámetros elegidos, tanto en cada
 pliegue como los finales. Los finales son los que se usarán para reentrenar con

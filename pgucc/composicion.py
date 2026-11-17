@@ -34,6 +34,13 @@ def protocolo(ruta=None):
     return yaml_archivo.cargar_protocolo(ruta or PROTOCOLO)
 
 
+DECISIONES = os.environ.get("PGUCC_DECISIONES", "config/decisiones_modelado.yaml")
+
+
+def decisiones(ruta=None):
+    return yaml_archivo.cargar_decisiones(ruta or DECISIONES)
+
+
 DATOS = os.environ.get("PGUCC_DATOS", "datos")
 
 
