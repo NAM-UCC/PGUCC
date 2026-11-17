@@ -186,6 +186,12 @@ A tener en cuenta para el 2.4:
 - Consecuencia: el "peor pliegue" separa modelos por diferencias que el
   bootstrap no confirma. Eso importa sobre todo en D1, donde HGB tiene 53
   falsas alarmas sobre la víctima y DT tiene 146.
+- Se probó una variante (empate = indistinguibles por bootstrap, luego
+  víctima): en D1 elegía HGB, pero en D4 elegía DT con un pliegue de 0,663,
+  porque con intervalos tan anchos casi todo empata. **Decisión del usuario
+  (2026-11-17): se mantiene la regla acordada**, para no ajustarla después de
+  ver los resultados. Se documenta que en D1 DT y HGB son estadísticamente
+  equivalentes. El problema de la víctima lo resuelve el defensor (Parte 3).
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 
