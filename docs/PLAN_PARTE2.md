@@ -1,7 +1,7 @@
 # Parte 2: entrenamiento, validación y elección de los modelos
 
 > Estado: **aprobado** (2026-11-17), en construcción. Las decisiones de la sección 1
-> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2, 2.3 (y la parte anti-fuga del 2.4, adelantada).
+> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2, 2.3, 2.4.
 
 ## 0. Qué entrega la Parte 2
 
@@ -169,6 +169,23 @@ A tener en cuenta para el 2.4:
 - KNN guarda las ~46 000 filas de entrenamiento (unos 2,6 MB) y predice 1000
   ventanas en ~17 ms. El defensor evalúa ~6 ventanas por segundo, así que no
   es un problema.
+
+## 4.3 Resultado del 2.4 (robustez, 2026-11-17)
+
+- **Todos los ganadores le ganan a la línea base** con intervalo de la diferencia
+  lejos del 0 (D1 +0,44, D2 +0,77, D3 +0,71, D4 +0,87) y Wilcoxon por sesión
+  significativo (D1 19/0/2, p < 0,001; D3 8/1/0, p = 0,008; D4 9/0/0, p = 0,004;
+  D2 12/1/1, p < 0,001).
+- **Pero varios modelos son indistinguibles del ganador** con 28 sesiones:
+  - D1: DT 0,910 [0,80–0,98] contra HGB 0,966 [0,91–1,00]. Diferencia −0,053
+    [−0,144 a +0,001], casi a favor de HGB. También RF, GNB, KNN, SVC y MLP.
+  - D2: MLP indistinguible de RF, SVC y HGB.
+  - D3: los seis perfectos son iguales. DT y HGB tienen intervalos anchos
+    (0,44–1,00) por el pliegue que colapsa.
+  - D4: KNN indistinguible de HGB, MLP, RF y DT.
+- Consecuencia: el "peor pliegue" separa modelos por diferencias que el
+  bootstrap no confirma. Eso importa sobre todo en D1, donde HGB tiene 53
+  falsas alarmas sobre la víctima y DT tiene 146.
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 

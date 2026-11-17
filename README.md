@@ -49,6 +49,8 @@ docker compose exec mininet python3 -m unittest tests.integracion.test_validacio
 ./lab trainer pgucc pliegues      # pliegues por sesión de cada vista
 ./lab trainer pgucc entrenar --rapido   # 8 modelos + línea base por vista, sin ajuste
 ./lab trainer pgucc entrenar           # con ajuste anidado; elige el ganador de cada vista (~14 min)
+./lab trainer pgucc autenticidad       # pruebas anti-fuga (~10 min)
+./lab trainer pgucc robustez           # intervalos por bootstrap de sesiones + Wilcoxon (~4 min)
 ./lab jupyter-down
 ```
 
@@ -77,3 +79,4 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 2.1 Contenedor trainer + carga de vistas + pliegues por sesión | ✅ |
 | 2.2 Catálogo de 8 modelos + línea base + evaluación por sesión + umbral | ✅ |
 | 2.3 Rejillas + validación anidada + regla del ganador (peor pliegue) | ✅ |
+| 2.4 Autenticidad (anti-fuga) + robustez (bootstrap por sesión, Wilcoxon) | ✅ |

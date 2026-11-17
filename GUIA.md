@@ -495,6 +495,29 @@ en `datos/modelos/dataset-v1/autenticidad/<vista>.json`.
 No conviene pasar `--modelo SVC`: con etiquetas que no tienen sentido, el SVC
 tarda mucho más (alrededor de 1 min por corrida).
 
+### 10.9 Robustez estadística: ¿la diferencia es real o es ruido?
+
+```bash
+./lab trainer pgucc robustez              # 4 vistas, 2000 re-muestreos (~4 min)
+./lab trainer pgucc robustez --vista D1 -n 500
+```
+Necesita haber corrido antes `pgucc entrenar`, porque usa sus puntajes fuera de
+pliegue. Para cada modelo muestra:
+
+- **PR-AUC [IC 95 %]:** se re-muestrean las 28 sesiones con reemplazo 2000
+  veces (sesiones enteras, nunca filas sueltas) y se recalcula la PR-AUC. El
+  intervalo dice cuánto podría variar la métrica con otras sesiones.
+- **ganador − modelo [IC 95 %]:** la diferencia con el ganador, calculada sobre
+  los mismos re-muestreos. Si el intervalo cruza el 0 (se marca con `≈`), con
+  estos datos **no se puede decir cuál de los dos es mejor**.
+- **Wilcoxon por sesión:** en cada sesión con ataques se compara la PR-AUC del
+  ganador con la del modelo. `g/e/p` = sesiones en que el ganador gana, empata
+  o pierde. `p` es el p-valor exacto bilateral (con 9 sesiones, el mínimo
+  posible es 0,004).
+
+La línea final enumera los modelos indistinguibles del ganador. Resultados en
+`datos/modelos/dataset-v1/anidado/robustez/<vista>.json`.
+
 ### 10.8 Experimentos con menos features
 
 ```bash
@@ -520,3 +543,5 @@ del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
    las 4 vistas (código de salida 0).
 6. `./lab trainer pgucc entrenar`: una línea `GANADOR` por vista y
    `datos/modelos/dataset-v1/anidado/seleccion.json` con las 4 vistas.
+7. `./lab trainer pgucc robustez`: en cada vista, la fila `BASE` sin `≈`. El
+   ganador le gana a la línea base con un intervalo que no cruza el 0.

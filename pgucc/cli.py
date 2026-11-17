@@ -13,6 +13,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc pliegues [--vista V]        pliegues por sesión de la Parte 2 (contenedor trainer)
     pgucc entrenar [--rapido] [--vista V] [--modelo M]   compara modelos y elige el ganador (trainer)
     pgucc autenticidad [--vista V] [--modelo M] [-n N]   pruebas anti-fuga (trainer)
+    pgucc robustez [--vista V] [-n N]  intervalos por bootstrap de sesiones + Wilcoxon (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -366,6 +367,45 @@ def _autenticidad(args):
     return 1 if malas else 0
 
 
+def _robustez(args):
+    """Bootstrap por sesiones y Wilcoxon sobre los resultados del modo anidado."""
+    import json
+    import os
+    import time
+
+    import pandas as pd
+
+    from pgucc.modelado import robustez
+    pr = composicion.protocolo(args.protocolo)
+    base = os.path.join(composicion.carpeta_modelos(pr.dataset), "anidado")
+    destino = os.path.join(base, "robustez")
+    os.makedirs(destino, exist_ok=True)
+    for v in args.vista or pr.vistas:
+        ruta = os.path.join(base, v + ".json")
+        if not os.path.exists(ruta):
+            print("{}: falta {} (corre antes `pgucc entrenar`)".format(v, ruta))
+            return 1
+        with open(ruta) as f:
+            doc = json.load(f)
+        oof = pd.read_csv(os.path.join(base, v + "_oof.csv.gz"))
+        sel = doc["seleccion"]
+        t0 = time.time()
+        res = robustez.robustez(oof, sel["orden"], sel["ganador"], n=args.n, semilla=pr.semilla)
+        print("== {}: ganador {} | {} re-muestreos de {} sesiones ({} con ataque) | {:.0f} s".format(
+            v, sel["ganador"], res["n_bootstrap"], res["sesiones"], res["sesiones_con_positivos"],
+            time.time() - t0), flush=True)
+        print(robustez.texto(res, sel["orden"]))
+        empatados = [m for m in sel["orden"] if m != sel["ganador"] and
+                     res["modelos"][m]["dif_ganador"]["bajo"] <= 0]
+        print("   indistinguibles del ganador en PR-AUC (IC de la diferencia cruza 0): {}".format(
+            ", ".join(empatados) or "ninguno"), flush=True)
+        res["indistinguibles"] = empatados
+        with open(os.path.join(destino, v + ".json"), "w") as f:
+            json.dump(res, f, indent=1, ensure_ascii=False)
+    print("guardado en " + destino)
+    return 0
+
+
 def _imprimir_captura(carpeta):
     import json
     import os
@@ -502,6 +542,12 @@ def parser():
     au.add_argument("-n", type=int, default=30, help="corridas con etiquetas desplazadas")
     au.add_argument("--protocolo")
     au.set_defaults(func=_autenticidad)
+
+    rb = sub.add_parser("robustez", help="intervalos por bootstrap de sesiones y Wilcoxon (trainer)")
+    rb.add_argument("--vista", action="append")
+    rb.add_argument("-n", type=int, default=2000, help="re-muestreos de sesiones")
+    rb.add_argument("--protocolo")
+    rb.set_defaults(func=_robustez)
 
     pr = sub.add_parser("procesar", help="maestro.csv + validación contra pcap de sesiones grabadas")
     pr.add_argument("carpetas", nargs="+")
