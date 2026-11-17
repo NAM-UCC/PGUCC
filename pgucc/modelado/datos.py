@@ -56,10 +56,11 @@ def cargar_vista(carpeta_dataset, vista, lote=None):
     return df
 
 
-def X_y_grupos(df):
+def X_y_grupos(df, columnas=None):
     """(X, y, grupos) listos para sklearn. X tiene las features en el orden de
-    nucleo.features.FEATURES."""
-    return (df[list(features.FEATURES)].to_numpy(dtype=float),
+    nucleo.features.FEATURES, o las `columnas` dadas (pruebas de fuga y
+    experimentos con subconjuntos de features)."""
+    return (df[list(columnas or features.FEATURES)].to_numpy(dtype=float),
             df["label"].to_numpy(dtype=int),
             df["session_id"].to_numpy())
 

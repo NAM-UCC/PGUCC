@@ -12,6 +12,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc lotes                       estado de los lotes en disco
     pgucc pliegues [--vista V]        pliegues por sesión de la Parte 2 (contenedor trainer)
     pgucc entrenar --rapido [--vista V] [--modelo M]   compara modelos sin ajuste (trainer)
+    pgucc autenticidad [--vista V] [--modelo M] [-n N]   pruebas anti-fuga (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -253,8 +254,22 @@ def _entrenar(args):
     if not args.rapido:
         print("por ahora solo existe el modo --rapido (sin ajuste); el anidado llega en 2.3")
         return 2
+    from pgucc.nucleo import features
     pr = composicion.protocolo(args.protocolo)
     carpeta = composicion.carpeta_dataset(pr.dataset)
+    columnas = None
+    modo = "rapido"
+    if args.features:
+        columnas = [c.strip() for c in args.features.split(",") if c.strip()]
+        malas = [c for c in columnas if c not in features.FEATURES]
+        if malas or not columnas:
+            print("features desconocidas {}; son {}".format(malas, ",".join(features.FEATURES)))
+            return 2
+        if not args.nombre:
+            print("con --features hace falta --nombre (carpeta del experimento)")
+            return 2
+        modo = "rapido-" + args.nombre
+        print("EXPERIMENTO: el modelo solo ve {}".format(", ".join(columnas)))
     siglas = args.modelo or catalogo.SIGLAS
     for s in siglas:
         if s not in catalogo.SIGLAS:
@@ -267,16 +282,63 @@ def _entrenar(args):
         df = datos.cargar_vista(carpeta, v, pr.lote_entrenamiento)
         print("== {}: {} filas, {} positivos ({:.2%}), {} pliegues por sesión".format(
             v, len(df), int(df["label"].sum()), df["label"].mean(), pr.k_externo), flush=True)
-        res, oof = evaluacion.evaluar(df, siglas, pr, log=lambda m: print(m, flush=True))
+        res, oof = evaluacion.evaluar(df, siglas, pr, log=lambda m: print(m, flush=True),
+                                      columnas=columnas)
         print(evaluacion.tabla(res).to_string(float_format=lambda x: "{:.3f}".format(x)))
         base = res["BASE"].get("detalle_por_pliegue", [])
         if base:
             print("   línea base por pliegue: " + ", ".join(base))
-        ruta = evaluacion.guardar(composicion.carpeta_modelos(pr.dataset), v, "rapido",
-                                  res, oof, pr)
+        ruta = evaluacion.guardar(composicion.carpeta_modelos(pr.dataset), v, modo,
+                                  res, oof, pr, extra={"features": columnas or
+                                                       list(features.FEATURES)})
         print("   guardado en " + ruta, flush=True)
     print("total {:.1f} min".format((time.time() - t0) / 60))
     return 0
+
+
+def _autenticidad(args):
+    """Pruebas anti-fuga: modelo solo con metadatos y etiquetas desplazadas."""
+    import json
+    import os
+
+    from pgucc.modelado import autenticidad, datos, evaluacion
+    pr = composicion.protocolo(args.protocolo)
+    carpeta = composicion.carpeta_dataset(pr.dataset)
+    destino = os.path.join(composicion.carpeta_modelos(pr.dataset), "autenticidad")
+    os.makedirs(destino, exist_ok=True)
+    siglas = args.modelo or ["LR", "RF"]
+    malas = 0
+    for v in args.vista or pr.vistas:
+        df = datos.cargar_vista(carpeta, v, pr.lote_entrenamiento)
+        print("== {} (proporción de positivos {:.3f})".format(v, df["label"].mean()), flush=True)
+        base = evaluacion.evaluar(df, ["BASE"], pr, log=lambda m: None)[0]["BASE"]["pr_auc"]
+        print("   línea base con las features: PR-AUC {:.3f}".format(base))
+        print(" 1) solo metadatos ({}):".format(", ".join(autenticidad.METADATOS)), flush=True)
+        meta = autenticidad.solo_metadatos(df, ["BASE"] + siglas, pr,
+                                           log=lambda m: print(m, flush=True))
+        peor_meta = max(r["pr_auc"] for r in meta.values())
+        fuga = peor_meta >= base
+        print("   -> {}: el mejor modelo con metadatos da {:.3f} {} la línea base ({:.3f})".format(
+            "POSIBLE FUGA" if fuga else "sin fuga", peor_meta, ">=" if fuga else "<", base))
+        print(" 2) etiquetas desplazadas en el tiempo ({} corridas por modelo):".format(args.n),
+              flush=True)
+        desp = [autenticidad.etiquetas_desplazadas(df, s, pr, n=args.n,
+                                                   log=lambda m: print(m, flush=True))
+                for s in siglas]
+        no_sig = [d["modelo"] for d in desp if d["p_valor"] >= 0.05]
+        print("   -> {}".format("NO SIGNIFICATIVO: " + ", ".join(no_sig) if no_sig else
+                                "todos significativos (p < 0,05)"))
+        malas += fuga or bool(no_sig)
+        ruta = os.path.join(destino, v + ".json")
+        with open(ruta, "w") as f:
+            json.dump({"vista": v, "protocolo_sha256": pr.sha256,
+                       "proporcion_positivos": float(df["label"].mean()),
+                       "pr_auc_base_features": base, "fuga_metadatos": fuga,
+                       "metadatos": {s: {"pr_auc": r["pr_auc"], "pr_auc_por_pliegue":
+                                         r["pr_auc_por_pliegue"]} for s, r in meta.items()},
+                       "desplazadas": desp}, f, indent=1)
+        print("   guardado en " + ruta, flush=True)
+    return 1 if malas else 0
 
 
 def _imprimir_captura(carpeta):
@@ -403,8 +465,17 @@ def parser():
     en.add_argument("--rapido", action="store_true", help="sin ajuste de hiperparámetros (2.2)")
     en.add_argument("--vista", action="append", help="solo esta vista (repetible)")
     en.add_argument("--modelo", action="append", help="solo este modelo (repetible); BASE va siempre")
+    en.add_argument("--features", help="experimento: solo estas features, separadas por coma")
+    en.add_argument("--nombre", help="nombre del experimento (con --features)")
     en.add_argument("--protocolo")
     en.set_defaults(func=_entrenar)
+
+    au = sub.add_parser("autenticidad", help="pruebas anti-fuga por vista (trainer)")
+    au.add_argument("--vista", action="append")
+    au.add_argument("--modelo", action="append", help="modelos a probar (por defecto LR y RF)")
+    au.add_argument("-n", type=int, default=30, help="corridas con etiquetas desplazadas")
+    au.add_argument("--protocolo")
+    au.set_defaults(func=_autenticidad)
 
     pr = sub.add_parser("procesar", help="maestro.csv + validación contra pcap de sesiones grabadas")
     pr.add_argument("carpetas", nargs="+")

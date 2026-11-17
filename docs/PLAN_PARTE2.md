@@ -114,6 +114,31 @@ amplía para que lo haga cumplir.
 | Análisis de errores | ¿Dónde falla y por qué? | Falsos positivos por rol (víctima, legítimo, ocioso) y flash crowd. Falsos negativos por `attack_type` y por rango de `pps_real` | Tablas en el informe |
 | Métricas por evento | ¿Sirve para defender? | % de ataques detectados, segundos hasta la primera detección, falsas alarmas por hora de tráfico normal | Tablas en el informe; son la base de la Parte 3 |
 
+## 4.1 Hallazgos de 2.2 y verificaciones adelantadas (2026-11-17)
+
+Tras 2.2 se revisaron los resultados (incluida una revisión externa) y se adelantó
+parte del 2.4:
+
+- **Pruebas anti-fuga adelantadas** (`pgucc autenticidad`): en las 4 vistas, el
+  modelo con solo metadatos queda en la proporción de positivos (D3: 0,014 contra
+  0,013) y por debajo de la línea base. Con las etiquetas desplazadas en el
+  tiempo, LR y RF caen a PR-AUC 0,02–0,05 (p = 0,032 en todas, el mínimo con 30
+  corridas). **El 1,000 de D3 no es fuga:** el atacante con IP falsa envía
+  ~1600 pps de 54 B y recibe ~2 pps.
+- **Árboles que fallan en un pliegue de D3** (PR-AUC 0,016): la sesión
+  entrenamiento-001 ataca a 618 pps y las demás a 876–1689. Sin ella, el árbol
+  corta por encima de 618 y no la reconoce. Es extrapolación.
+- **Experimento con solo las 3 features de proporción** (`--features`, en
+  `datos/modelos/dataset-v1/rapido-proporciones/`): mejora el peor pliegue de los
+  árboles en D4 (RF 0,949 → 0,976; DT 0,34 → 0,61) y en D1 (RF 0,842 → 0,892),
+  pero **no** arregla D3 (DT 0,016 → 0,379), porque `ratio_tx_rx_pkts` también
+  depende de la tasa. Además empeora LR, SVC y MLP (D4 SVC 0,910 → 0,441) y a
+  RF en D2 (0,961 → 0,837). Conclusión: no hay mejora general. Se mantienen las 7.
+- **La víctima en floods TCP** responde con paquetes de 54–58 B a una tasa
+  parecida a la del atacante. En D1, un tope de 1 % de falsas alarmas sobre la
+  víctima deja a todos los modelos con recall ≤ 0,24. En D2–D4 la víctima casi
+  no envía y el problema es menor.
+
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 
 | # | Incremento | Criterio de terminado |

@@ -77,11 +77,12 @@ def _escalado(modelo):
     return make_pipeline(FunctionTransformer(np.log1p, validate=False), StandardScaler(), modelo)
 
 
-def _modelos(semilla):
+def _modelos(semilla, columnas=None):
     """{sigla: (nombre, constructor sin parámetros, balance)} en orden de la tabla."""
     s = semilla
+    nombres = tuple(columnas or features.FEATURES)
     return OrderedDict([
-        ("BASE", ("Umbral sobre una feature", lambda: UmbralUnaFeature(), NINGUNO)),
+        ("BASE", ("Umbral sobre una feature", lambda: UmbralUnaFeature(nombres), NINGUNO)),
         ("LR", ("Regresión logística", lambda: _escalado(LogisticRegression(
             class_weight="balanced", max_iter=2000, random_state=s)), CLASS_WEIGHT)),
         ("DT", ("Árbol de decisión", lambda: DecisionTreeClassifier(
@@ -110,10 +111,10 @@ def info(sigla, semilla):
     return nombre, balance
 
 
-def construir(sigla, semilla):
+def construir(sigla, semilla, columnas=None):
     """Un modelo nuevo, sin entrenar."""
     try:
-        _, fabrica, _ = _modelos(semilla)[sigla]
+        _, fabrica, _ = _modelos(semilla, columnas)[sigla]
     except KeyError:
         raise ValueError("modelo desconocido {!r}; son {}".format(sigla, SIGLAS))
     return fabrica()
@@ -129,9 +130,9 @@ def pesos_balanceados(y):
     return np.where(y == 1, n / (2.0 * n1), n / (2.0 * n0))
 
 
-def entrenar(sigla, X, y, semilla):
+def entrenar(sigla, X, y, semilla, columnas=None):
     """Construye y entrena el modelo aplicando su forma de balancear."""
-    modelo = construir(sigla, semilla)
+    modelo = construir(sigla, semilla, columnas)
     _, balance = info(sigla, semilla)
     if balance == SAMPLE_WEIGHT:
         modelo.fit(X, y, sample_weight=pesos_balanceados(y))

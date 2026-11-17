@@ -435,6 +435,41 @@ Resultados en `datos/modelos/dataset-v1/rapido/`: `<vista>.json` con las
 métricas, versiones y protocolo, y `<vista>_oof.csv.gz` con el puntaje de cada
 ventana por modelo, que se usará en el análisis de errores.
 
+### 10.6 Pruebas anti-fuga: ¿el modelo hace trampa?
+
+```bash
+./lab trainer pgucc autenticidad                    # 4 vistas, LR y RF (~10 min)
+./lab trainer pgucc autenticidad --vista D3 --modelo LR -n 30
+```
+Dos pruebas por vista:
+
+1. **Solo metadatos.** Se entrena con lo que *no* es tráfico: número de host,
+   switch, puerto y momento de la sesión. Si así se detectaran ataques, habría
+   una pista escondida y los resultados no valdrían. Debe salir cerca de la
+   proporción de positivos y por debajo de la línea base: `-> sin fuga`.
+2. **Etiquetas desplazadas.** En cada host de cada sesión se corre la serie de
+   etiquetas en el tiempo y se repite toda la validación (`-n` veces). Las
+   etiquetas ya no caen donde hubo ataque, así que el modelo debería caer al
+   azar. El p-valor dice qué tan probable es lograr el resultado real por
+   casualidad: con 30 corridas, el mínimo posible es 0,032 (1/31).
+
+Sale con código 1 si alguna vista muestra fuga o no es significativa. Resultados
+en `datos/modelos/dataset-v1/autenticidad/<vista>.json`.
+
+No conviene pasar `--modelo SVC`: con etiquetas que no tienen sentido, el SVC
+tarda mucho más (alrededor de 1 min por corrida).
+
+### 10.7 Experimentos con menos features
+
+```bash
+./lab trainer pgucc entrenar --rapido --features rx_bytes_por_pkt,tx_bytes_por_pkt,ratio_tx_rx_pkts \
+      --nombre proporciones
+```
+Repite la comparación con un subconjunto de las 7 features. Sirve para probar
+hipótesis sin tocar el dataset. Se guarda aparte, en
+`datos/modelos/dataset-v1/rapido-<nombre>/`. El experimento de proporciones
+del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
+
 ### Recorrido de prueba de la Parte 2 (se amplía con cada incremento)
 
 1. `./lab test-docker`: tres suites en `OK`, la del trainer sin `skipped`.
@@ -445,3 +480,5 @@ ventana por modelo, que se usará en el análisis de errores.
 4. `./lab trainer pgucc entrenar --rapido`: tabla por vista; ningún modelo
    debería perder contra BASE por mucho y los resultados quedan en
    `datos/modelos/dataset-v1/rapido/`.
+5. `./lab trainer pgucc autenticidad`: `sin fuga` y `todos significativos` en
+   las 4 vistas (código de salida 0).

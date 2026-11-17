@@ -30,10 +30,11 @@ from pgucc.nucleo import umbral as U
 COLUMNAS_OOF = ["session_id", "host", "t_rel", "label", "label_victim", "role", "attack_type"]
 
 
-def evaluar(df, siglas, protocolo, log=print):
+def evaluar(df, siglas, protocolo, log=print, columnas=None):
     """Devuelve (resultados, oof). `resultados` = {sigla: métricas}; `oof` = un
-    DataFrame con las columnas de COLUMNAS_OOF, `pliegue` y un puntaje por modelo."""
-    X, y, grupos = datos.X_y_grupos(df)
+    DataFrame con las columnas de COLUMNAS_OOF, `pliegue` y un puntaje por modelo.
+    `columnas`: qué ve el modelo (por defecto las 7 features)."""
+    X, y, grupos = datos.X_y_grupos(df, columnas)
     conteos = datos.conteos_por_sesion(df)
     pls = P.pliegues(conteos, protocolo.k_externo, protocolo.semilla)
     pliegue_de = {s: i for i, g in enumerate(pls) for s in g}
@@ -50,7 +51,7 @@ def evaluar(df, siglas, protocolo, log=print):
         for i in range(len(pls)):
             val = n_pliegue == i
             t0 = time.time()
-            m = catalogo.entrenar(sigla, X[~val], y[~val], protocolo.semilla)
+            m = catalogo.entrenar(sigla, X[~val], y[~val], protocolo.semilla, columnas)
             t1 = time.time()
             puntajes[val] = catalogo.puntaje(m, X[val])
             t2 = time.time()
