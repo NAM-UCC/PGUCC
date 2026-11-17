@@ -11,7 +11,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc fusionar --nombre NOMBRE    dataset maestro + D1–D4 + resumen.json
     pgucc lotes                       estado de los lotes en disco
     pgucc pliegues [--vista V]        pliegues por sesión de la Parte 2 (contenedor trainer)
-    pgucc entrenar --rapido [--vista V] [--modelo M]   compara modelos sin ajuste (trainer)
+    pgucc entrenar [--rapido] [--vista V] [--modelo M]   compara modelos y elige el ganador (trainer)
     pgucc autenticidad [--vista V] [--modelo M] [-n N]   pruebas anti-fuga (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
@@ -250,15 +250,15 @@ def _entrenar(args):
     """Compara los modelos del catálogo por vista con validación por sesión."""
     import time
 
+    import json
+    import os
+
     from pgucc.modelado import catalogo, datos, evaluacion
-    if not args.rapido:
-        print("por ahora solo existe el modo --rapido (sin ajuste); el anidado llega en 2.3")
-        return 2
     from pgucc.nucleo import features
     pr = composicion.protocolo(args.protocolo)
     carpeta = composicion.carpeta_dataset(pr.dataset)
     columnas = None
-    modo = "rapido"
+    modo = "rapido" if args.rapido else "anidado"
     if args.features:
         columnas = [c.strip() for c in args.features.split(",") if c.strip()]
         malas = [c for c in columnas if c not in features.FEATURES]
@@ -268,7 +268,7 @@ def _entrenar(args):
         if not args.nombre:
             print("con --features hace falta --nombre (carpeta del experimento)")
             return 2
-        modo = "rapido-" + args.nombre
+        modo = modo + "-" + args.nombre
         print("EXPERIMENTO: el modelo solo ve {}".format(", ".join(columnas)))
     siglas = args.modelo or catalogo.SIGLAS
     for s in siglas:
@@ -278,20 +278,45 @@ def _entrenar(args):
     if "BASE" not in siglas:
         siglas = ["BASE"] + siglas            # la línea base va siempre
     t0 = time.time()
+    print("modo {}: {}".format(modo, "parámetros por defecto" if args.rapido else
+                               "ajuste anidado ({} pliegues externos x {} internos)".format(
+                                   pr.k_externo, pr.k_interno)), flush=True)
+    ganadores = {}
     for v in args.vista or pr.vistas:
         df = datos.cargar_vista(carpeta, v, pr.lote_entrenamiento)
         print("== {}: {} filas, {} positivos ({:.2%}), {} pliegues por sesión".format(
             v, len(df), int(df["label"].sum()), df["label"].mean(), pr.k_externo), flush=True)
         res, oof = evaluacion.evaluar(df, siglas, pr, log=lambda m: print(m, flush=True),
-                                      columnas=columnas)
-        print(evaluacion.tabla(res).to_string(float_format=lambda x: "{:.3f}".format(x)))
+                                      columnas=columnas, anidado=not args.rapido)
+        print(evaluacion.tabla(res).drop(columns=["balance"]).to_string(
+            float_format=lambda x: "{:.3f}".format(x)))
         base = res["BASE"].get("detalle_por_pliegue", [])
         if base:
             print("   línea base por pliegue: " + ", ".join(base))
+        g = evaluacion.elegir_ganador(res)
+        r = res[g["ganador"]]
+        print("   GANADOR {}: {} ({})".format(v, g["ganador"], g["motivo"]))
+        if "params_finales_texto" in r:
+            print("   hiperparámetros finales: {} | por pliegue: {}".format(
+                r["params_finales_texto"], " ; ".join(r["params_por_pliegue"])))
+        ganadores[v] = dict(g, umbral=r["umbral"], peor_pliegue=r["peor_pliegue"],
+                            pr_auc=r["pr_auc"], en_umbral=r["en_umbral"],
+                            fp_victima=r["fp_victima"],
+                            params_finales=r.get("params_finales"))
         ruta = evaluacion.guardar(composicion.carpeta_modelos(pr.dataset), v, modo,
                                   res, oof, pr, extra={"features": columnas or
-                                                       list(features.FEATURES)})
+                                                       list(features.FEATURES),
+                                                       "seleccion": g})
         print("   guardado en " + ruta, flush=True)
+    destino = os.path.join(composicion.carpeta_modelos(pr.dataset), modo, "seleccion.json")
+    previo = {}
+    if os.path.exists(destino):
+        with open(destino) as f:
+            previo = json.load(f)
+    previo.update(ganadores)
+    with open(destino, "w") as f:
+        json.dump(previo, f, indent=1, ensure_ascii=False, default=str)
+    print("ganadores: " + ", ".join("{} {}".format(v, g["ganador"]) for v, g in sorted(previo.items())))
     print("total {:.1f} min".format((time.time() - t0) / 60))
     return 0
 
@@ -462,7 +487,8 @@ def parser():
     pg.set_defaults(func=_pliegues)
 
     en = sub.add_parser("entrenar", help="comparar modelos por vista (trainer)")
-    en.add_argument("--rapido", action="store_true", help="sin ajuste de hiperparámetros (2.2)")
+    en.add_argument("--rapido", action="store_true",
+                    help="sin ajuste de hiperparámetros (por defecto: ajuste anidado)")
     en.add_argument("--vista", action="append", help="solo esta vista (repetible)")
     en.add_argument("--modelo", action="append", help="solo este modelo (repetible); BASE va siempre")
     en.add_argument("--features", help="experimento: solo estas features, separadas por coma")

@@ -104,6 +104,43 @@ def _modelos(semilla, columnas=None):
 
 SIGLAS = list(_modelos(0))
 
+# Rejillas pequeñas (2.3): 3–6 combinaciones por modelo, sobre los parámetros que
+# más cambian el comportamiento. Las claves son del estimador final; si el modelo
+# es un pipeline (escalado), se les antepone el nombre del paso.
+REJILLAS = {
+    "BASE": {},
+    "LR": {"C": [0.01, 0.1, 1.0, 10.0]},
+    "DT": {"max_depth": [4, 8, None], "min_samples_leaf": [1, 20]},
+    "RF": {"max_depth": [10, None], "min_samples_leaf": [1, 5]},
+    "HGB": {"learning_rate": [0.05, 0.1], "max_leaf_nodes": [15, 31]},
+    "GNB": {"var_smoothing": [1e-9, 1e-6, 1e-3]},
+    "SVC": {"C": [0.3, 1.0, 3.0, 10.0]},
+    "KNN": {"n_neighbors": [5, 15, 45], "weights": ["uniform", "distance"]},
+    "MLP": {"hidden_layer_sizes": [(16,), (32, 16), (64, 32)], "alpha": [1e-4, 1e-2]},
+}
+
+
+def combinaciones(sigla):
+    """Lista de dicts {parámetro: valor}, en orden determinista. [{}] si no hay rejilla."""
+    import itertools
+    rejilla = REJILLAS[sigla]
+    claves = sorted(rejilla)
+    return [dict(zip(claves, valores)) for valores in itertools.product(*(rejilla[c] for c in claves))]
+
+
+def _aplicar(modelo, params):
+    if not params:
+        return modelo
+    if hasattr(modelo, "steps"):
+        paso = modelo.steps[-1][0]
+        params = {"{}__{}".format(paso, k): v for k, v in params.items()}
+    modelo.set_params(**params)
+    return modelo
+
+
+def texto_params(params):
+    return ", ".join("{}={}".format(k, v) for k, v in sorted(params.items())) or "por defecto"
+
 
 def info(sigla, semilla):
     """(nombre, balance) de un modelo del catálogo."""
@@ -111,13 +148,13 @@ def info(sigla, semilla):
     return nombre, balance
 
 
-def construir(sigla, semilla, columnas=None):
-    """Un modelo nuevo, sin entrenar."""
+def construir(sigla, semilla, columnas=None, params=None):
+    """Un modelo nuevo, sin entrenar, con `params` de su rejilla si se dan."""
     try:
         _, fabrica, _ = _modelos(semilla, columnas)[sigla]
     except KeyError:
         raise ValueError("modelo desconocido {!r}; son {}".format(sigla, SIGLAS))
-    return fabrica()
+    return _aplicar(fabrica(), params)
 
 
 def pesos_balanceados(y):
@@ -130,9 +167,9 @@ def pesos_balanceados(y):
     return np.where(y == 1, n / (2.0 * n1), n / (2.0 * n0))
 
 
-def entrenar(sigla, X, y, semilla, columnas=None):
+def entrenar(sigla, X, y, semilla, columnas=None, params=None):
     """Construye y entrena el modelo aplicando su forma de balancear."""
-    modelo = construir(sigla, semilla, columnas)
+    modelo = construir(sigla, semilla, columnas, params)
     _, balance = info(sigla, semilla)
     if balance == SAMPLE_WEIGHT:
         modelo.fit(X, y, sample_weight=pesos_balanceados(y))

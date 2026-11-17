@@ -384,7 +384,7 @@ navegador:
       notebooks/01_datos_y_pliegues.ipynb
 ```
 
-### 10.5 Primera comparación de modelos (modo rápido)
+### 10.5 Primera comparación de modelos (modo rápido, sin ajuste)
 
 ```bash
 ./lab trainer pgucc entrenar --rapido                         # 4 vistas × 9 modelos (~2 min)
@@ -435,7 +435,43 @@ Resultados en `datos/modelos/dataset-v1/rapido/`: `<vista>.json` con las
 métricas, versiones y protocolo, y `<vista>_oof.csv.gz` con el puntaje de cada
 ventana por modelo, que se usará en el análisis de errores.
 
-### 10.6 Pruebas anti-fuga: ¿el modelo hace trampa?
+### 10.6 Ajuste de hiperparámetros y elección del ganador (modo anidado)
+
+```bash
+./lab trainer pgucc entrenar                       # 4 vistas × 9 modelos, con ajuste
+./lab trainer pgucc entrenar --vista D1            # una vista
+./lab trainer pgucc entrenar --vista D4 --modelo RF --modelo HGB
+```
+Sin `--rapido`, cada modelo prueba una **rejilla pequeña** de hiperparámetros
+(de 3 a 6 combinaciones, en `pgucc/modelado/catalogo.py`, `REJILLAS`). Por
+ejemplo, la profundidad del árbol, la C de la LR y del SVC, la k de KNN o las
+capas del MLP.
+
+**Validación anidada:** en cada uno de los 5 pliegues externos, la combinación
+se elige con 3 pliegues *internos* armados solo con las sesiones de
+entrenamiento de ese pliegue. La sesión con la que se evalúa **nunca** participa
+en la elección. Si participara, los resultados saldrían optimistas, porque se
+estaría eligiendo la combinación que mejor le va a esa sesión.
+
+**Regla del ganador** (`pgucc/nucleo/seleccion.py`, decidida el 2026-11-17):
+1. Se ordena por la PR-AUC del **peor pliegue**, para que un buen promedio no
+   esconda un pliegue en el que el modelo falla del todo.
+2. Si dos modelos quedan a menos de 0,02, gana el de **menos falsas alarmas
+   sobre la víctima**.
+3. Si siguen empatados, gana el **más liviano** (menos ms por 1000 ventanas).
+
+La línea base compite como uno más. Si gana, se dice.
+
+La salida, por vista, muestra la tabla ordenada por peor pliegue, la línea
+`GANADOR D?: <modelo> (motivo)` y los hiperparámetros elegidos, tanto en cada
+pliegue como los finales. Los finales son los que se usarán para reentrenar con
+las 28 sesiones.
+
+Resultados en `datos/modelos/dataset-v1/anidado/`: `<vista>.json`,
+`<vista>_oof.csv.gz` y `seleccion.json`, con el ganador de cada vista, su
+umbral y sus hiperparámetros.
+
+### 10.7 Pruebas anti-fuga: ¿el modelo hace trampa?
 
 ```bash
 ./lab trainer pgucc autenticidad                    # 4 vistas, LR y RF (~10 min)
@@ -459,7 +495,7 @@ en `datos/modelos/dataset-v1/autenticidad/<vista>.json`.
 No conviene pasar `--modelo SVC`: con etiquetas que no tienen sentido, el SVC
 tarda mucho más (alrededor de 1 min por corrida).
 
-### 10.7 Experimentos con menos features
+### 10.8 Experimentos con menos features
 
 ```bash
 ./lab trainer pgucc entrenar --rapido --features rx_bytes_por_pkt,tx_bytes_por_pkt,ratio_tx_rx_pkts \
@@ -482,3 +518,5 @@ del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
    `datos/modelos/dataset-v1/rapido/`.
 5. `./lab trainer pgucc autenticidad`: `sin fuga` y `todos significativos` en
    las 4 vistas (código de salida 0).
+6. `./lab trainer pgucc entrenar`: una línea `GANADOR` por vista y
+   `datos/modelos/dataset-v1/anidado/seleccion.json` con las 4 vistas.

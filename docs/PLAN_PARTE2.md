@@ -1,7 +1,7 @@
 # Parte 2: entrenamiento, validación y elección de los modelos
 
 > Estado: **aprobado** (2026-11-17), en construcción. Las decisiones de la sección 1
-> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2.
+> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2, 2.3 (y la parte anti-fuga del 2.4, adelantada).
 
 ## 0. Qué entrega la Parte 2
 
@@ -149,6 +149,26 @@ parte del 2.4:
    defensor no debe bloquear a la víctima (por ejemplo, confirmar antes de
    bloquear o mirar hacia dónde converge el tráfico).
 3. **Features:** se mantienen las 7 para todos los modelos.
+
+## 4.2 Resultado del 2.3 (validación anidada, 2026-11-17)
+
+| Vista | Ganador | Peor pliegue | PR-AUC | Recall / precisión en el umbral | FP víctima | Por qué |
+|---|---|---|---|---|---|---|
+| D1 | DT (`max_depth=4`) | 0,858 | 0,910 | 0,988 / 0,902 | 146 | Empata con RF (0,840) y tiene menos FP sobre la víctima |
+| D2 | MLP (64, 32) | 0,945 | 0,989 | 1,000 / 0,952 | 53 | Empata con RF (0,963, pero 308 FP sobre la víctima) |
+| D3 | LR (`C=0,01`) | 1,000 | 1,000 | 1,000 / 1,000 | 0 | Seis modelos perfectos; LR es el más liviano |
+| D4 | KNN (k = 45) | 0,927 | 0,968 | 1,000 / 0,945 | 1 | Empata con HGB (0,930, 67 FP sobre la víctima) |
+
+A tener en cuenta para el 2.4:
+- En D1, HGB tiene mejor PR-AUC global (0,966) y menos FP sobre la víctima (53)
+  que DT, pero su peor pliegue (0,810) queda fuera del empate. Las diferencias
+  de peor pliegue entre 0,81 y 0,86 pueden ser ruido: un pliegue son 5–6
+  sesiones. El bootstrap del 2.4 dirá si son distinguibles.
+- El ajuste no siempre mejora: con pliegues internos pequeños, MLP en D1 bajó
+  de 0,767 a 0,546 en el peor pliegue. Eso también es un resultado honesto.
+- KNN guarda las ~46 000 filas de entrenamiento (unos 2,6 MB) y predice 1000
+  ventanas en ~17 ms. El defensor evalúa ~6 ventanas por segundo, así que no
+  es un problema.
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 

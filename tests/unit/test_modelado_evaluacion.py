@@ -101,6 +101,54 @@ class TestEvaluacion(unittest.TestCase):
 
 
 @unittest.skipIf(catalogo is None, "sin sklearn (corre en el contenedor trainer)")
+class TestAnidado(unittest.TestCase):
+    def test_el_ajuste_nunca_ve_la_sesion_de_evaluacion(self):
+        from pgucc.modelado import datos
+        df = sintetico(separable)
+        _, _, grupos = datos.X_y_grupos(df)
+        parts = evaluacion.particiones_indices(grupos, datos.conteos_por_sesion(df), PROTO)
+        self.assertEqual(len(parts), PROTO.k_externo)
+        todas_val = np.concatenate([iv for _, iv, _ in parts])
+        self.assertEqual(sorted(todas_val), list(range(len(df))))
+        for ie, iv, internos in parts:
+            self.assertFalse(set(grupos[ie]) & set(grupos[iv]))
+            self.assertEqual(len(internos), PROTO.k_interno)
+            for iie, iiv in internos:
+                usadas = set(iie) | set(iiv)
+                self.assertEqual(usadas, set(ie))              # solo filas de entrenamiento
+                self.assertFalse(set(grupos[iie]) & set(grupos[iiv]))
+
+    def test_todas_las_combinaciones_se_construyen_y_entrenan(self):
+        df = sintetico(separable, n_ses=3, filas=60)
+        X, y = df[features.FEATURES].to_numpy(), df["label"].to_numpy()
+        for sigla in catalogo.SIGLAS:
+            for params in catalogo.combinaciones(sigla):
+                m = catalogo.entrenar(sigla, X, y, 1, params=params)
+                self.assertEqual(catalogo.puntaje(m, X).shape, (len(y),), (sigla, params))
+            self.assertLessEqual(len(catalogo.combinaciones(sigla)), 6, sigla)
+
+    def test_parametros_se_aplican(self):
+        m = catalogo.construir("SVC", 1, params={"C": 3.0})
+        self.assertEqual(m.steps[-1][1].C, 3.0)
+        m = catalogo.construir("DT", 1, params={"max_depth": 4})
+        self.assertEqual(m.max_depth, 4)
+
+    def test_modo_anidado(self):
+        res, _ = evaluacion.evaluar(sintetico(separable), ["BASE", "DT"], PROTO,
+                                    log=lambda m: None, anidado=True)
+        r = res["DT"]
+        self.assertEqual(len(r["params_por_pliegue"]), PROTO.k_externo)
+        self.assertIn(r["params_finales"], catalogo.combinaciones("DT"))
+        self.assertEqual(len(r["rejilla_final"]), len(catalogo.combinaciones("DT")))
+        self.assertGreater(r["peor_pliegue"], 0.9)
+        # Aquí cualquier feature sola separa perfecto: la línea base empata con DT
+        # y gana por más liviana. La regla no favorece a los modelos complejos.
+        g = evaluacion.elegir_ganador(res)
+        self.assertEqual(g["ganador"], "BASE")
+        self.assertIn("DT", g["empatados"])
+
+
+@unittest.skipIf(catalogo is None, "sin sklearn (corre en el contenedor trainer)")
 class TestPrecisionPromedio(unittest.TestCase):
     def test_igual_a_sklearn(self):
         from sklearn.metrics import average_precision_score
