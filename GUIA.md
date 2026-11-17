@@ -518,6 +518,33 @@ pliegue. Para cada modelo muestra:
 La línea final enumera los modelos indistinguibles del ganador. Resultados en
 `datos/modelos/dataset-v1/anidado/robustez/<vista>.json`.
 
+### 10.10 Gráficos de resultados
+
+**En Jupyter:** `./lab jupyter`, abrir `notebooks/02_resultados.ipynb` y
+*Run → Run All Cells*. Solo lee los resultados de `entrenar`, `autenticidad`
+y `robustez`, así que tarda segundos. Muestra la tabla de ganadores y seis
+gráficos, cada uno con su explicación:
+
+1. **Comparación de modelos**: PR-AUC global y del peor pliegue por modelo.
+2. **Curvas precisión-recall** del ganador frente a la línea base, con el punto
+   de operación.
+3. **Intervalos del bootstrap**: `≈` marca a los modelos indistinguibles del
+   ganador.
+4. **Pruebas anti-fuga**: modelos reales frente a sus controles (metadatos,
+   etiquetas desplazadas y línea base).
+5. **Falsas alarmas sobre la víctima** por modelo.
+6. **Extrapolación en D3**: por qué los árboles fallan con la sesión más lenta.
+
+Colores: azul = ganador, naranja = línea base, gris = otros modelos.
+
+**Como imágenes para la tesis:**
+```bash
+./lab trainer pgucc graficos
+```
+Guarda los mismos seis gráficos en PNG (150 ppp) en
+`datos/modelos/dataset-v1/graficos/`, con nombres `01_comparacion_modelos.png`
+… `06_extrapolacion_d3.png`.
+
 ### 10.8 Experimentos con menos features
 
 ```bash
@@ -545,3 +572,5 @@ del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
    `datos/modelos/dataset-v1/anidado/seleccion.json` con las 4 vistas.
 7. `./lab trainer pgucc robustez`: en cada vista, la fila `BASE` sin `≈`. El
    ganador le gana a la línea base con un intervalo que no cruza el 0.
+8. `./lab trainer pgucc graficos`: seis PNG en `datos/modelos/dataset-v1/graficos/`.
+   En Jupyter, `02_resultados` se ejecuta completo sin errores.

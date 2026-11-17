@@ -1,0 +1,325 @@
+"""
+Gráficos de resultados de la Parte 2 (matplotlib). Solo LEEN lo que dejaron
+`pgucc entrenar`, `autenticidad` y `robustez`: no entrenan nada.
+
+Estilo: énfasis en lugar de arcoíris. El ganador de cada vista va en azul, la
+línea base en naranja y el resto de los modelos en gris. Así se lee "quién
+ganó y contra qué" sin tener que distinguir 9 colores. Rejilla y ejes tenues,
+un solo eje por gráfico y etiquetas directas en lo importante.
+
+Cada función devuelve una figura; `exportar_todo` las guarda como PNG.
+"""
+
+import json
+import os
+import sys
+
+import matplotlib
+
+if "ipykernel" not in sys.modules:      # fuera de Jupyter: sin pantalla, solo PNG
+    matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from sklearn.metrics import precision_recall_curve  # noqa: E402
+
+from pgucc.nucleo import umbral as U  # noqa: E402
+
+GANADOR = "#2a78d6"     # azul
+BASE = "#eb6834"        # naranja
+OTRO = "#b4b2ab"        # gris
+TINTA = "#0b0b0b"
+TINTA_2 = "#52514e"
+REJILLA = "#e6e5e0"
+FONDO = "#fcfcfb"
+VISTAS = ["D1", "D2", "D3", "D4"]
+TITULOS = {"D1": "D1 · floods TCP", "D2": "D2 · volumétricos", "D3": "D3 · spoofing",
+           "D4": "D4 · baja tasa"}
+
+plt.rcParams.update({
+    "figure.facecolor": FONDO, "axes.facecolor": FONDO, "savefig.facecolor": FONDO,
+    "axes.edgecolor": REJILLA, "axes.labelcolor": TINTA_2, "axes.titlecolor": TINTA,
+    "axes.titlesize": 11, "axes.titleweight": "bold", "axes.labelsize": 9,
+    "xtick.color": TINTA_2, "ytick.color": TINTA_2, "xtick.labelsize": 8, "ytick.labelsize": 8,
+    "axes.grid": True, "grid.color": REJILLA, "grid.linewidth": 0.8,
+    "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False,
+    "legend.fontsize": 8, "font.size": 9,
+})
+
+
+def _leer(ruta):
+    with open(ruta) as f:
+        return json.load(f)
+
+
+class Resultados:
+    """Acceso a los archivos de datos/modelos/<dataset>/."""
+
+    def __init__(self, carpeta_modelos, carpeta_dataset=None):
+        self.c = carpeta_modelos
+        self.d = carpeta_dataset
+
+    def anidado(self, v):
+        return _leer(os.path.join(self.c, "anidado", v + ".json"))
+
+    def oof(self, v):
+        return pd.read_csv(os.path.join(self.c, "anidado", v + "_oof.csv.gz"))
+
+    def robustez(self, v):
+        return _leer(os.path.join(self.c, "anidado", "robustez", v + ".json"))
+
+    def autenticidad(self, v):
+        return _leer(os.path.join(self.c, "autenticidad", v + ".json"))
+
+    def ganador(self, v):
+        return self.anidado(v)["seleccion"]["ganador"]
+
+
+def _color(m, ganador):
+    return GANADOR if m == ganador else BASE if m == "BASE" else OTRO
+
+
+def _rejilla_2x2(alto=7.0):
+    fig, ejes = plt.subplots(2, 2, figsize=(11, alto))
+    return fig, dict(zip(VISTAS, ejes.ravel()))
+
+
+def comparacion(res):
+    """PR-AUC global (punto lleno) y del peor pliegue (punto hueco) por modelo,
+    ordenados por peor pliegue: la regla que elige al ganador."""
+    fig, ejes = _rejilla_2x2(7.5)
+    for v, ax in ejes.items():
+        doc = res.anidado(v)
+        g = doc["seleccion"]["ganador"]
+        orden = doc["seleccion"]["orden"][::-1]
+        for i, m in enumerate(orden):
+            r = doc["modelos"][m]
+            c = _color(m, g)
+            ax.plot([r["peor_pliegue"], r["pr_auc"]], [i, i], color=c, lw=2, solid_capstyle="round")
+            ax.plot(r["pr_auc"], i, "o", color=c, ms=8, mec=FONDO, mew=2)
+            ax.plot(r["peor_pliegue"], i, "o", color=FONDO, ms=8, mec=c, mew=2)
+        ax.set_yticks(range(len(orden)))
+        ax.set_yticklabels(orden)
+        for t in ax.get_yticklabels():
+            if t.get_text() == g:
+                t.set_color(GANADOR)
+                t.set_fontweight("bold")
+        ax.set_xlim(0, 1.03)
+        ax.set_title("{}  —  gana {}".format(TITULOS[v], g), loc="left")
+        ax.grid(axis="y", visible=False)
+    ejes["D3"].set_xlabel("PR-AUC")
+    ejes["D4"].set_xlabel("PR-AUC")
+    fig.legend(handles=[
+        plt.Line2D([], [], marker="o", ls="", color=TINTA_2, ms=7, mec=FONDO, label="global"),
+        plt.Line2D([], [], marker="o", ls="", color=FONDO, ms=7, mec=TINTA_2, mew=2,
+                   label="peor pliegue (ordena)"),
+        plt.Line2D([], [], color=GANADOR, lw=3, label="ganador"),
+        plt.Line2D([], [], color=BASE, lw=3, label="línea base"),
+        plt.Line2D([], [], color=OTRO, lw=3, label="otros modelos")],
+        loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.0))
+    fig.suptitle("Comparación de modelos (validación anidada por sesión)", y=1.04,
+                 fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
+def curvas_pr(res, tope_fpr=0.01):
+    """Curva precisión-recall del ganador y de la línea base, con el punto de
+    operación (umbral con FPR <= tope) marcado."""
+    fig, ejes = _rejilla_2x2()
+    for v, ax in ejes.items():
+        oof = res.oof(v)
+        g = res.ganador(v)
+        y = oof["label"].to_numpy()
+        prev = y.mean()
+        for m, c, z in (("BASE", BASE, 2), (g, GANADOR, 3)):
+            p, r, _ = precision_recall_curve(y, oof[m].to_numpy())
+            ax.plot(r, p, color=c, lw=2, zorder=z)
+        p = oof[g].to_numpy()
+        e = U.matriz(p, y, U.umbral_por_fpr(p, y, tope_fpr))
+        ax.plot(e["recall"], e["precision"], "o", color=GANADOR, ms=9, mec=FONDO, mew=2, zorder=4)
+        ax.annotate("operación: recall {:.2f}\nprecisión {:.2f}".format(e["recall"], e["precision"]),
+                    (e["recall"], e["precision"]), xytext=(-12, -30), textcoords="offset points",
+                    ha="right", fontsize=8, color=TINTA)
+        ax.axhline(prev, color=TINTA_2, lw=1, ls=":")
+        ax.set_xlim(0, 1.02)
+        ax.set_ylim(0, 1.05)
+        ax.set_title("{}  —  {} contra línea base".format(TITULOS[v], g), loc="left")
+    for v in ("D3", "D4"):
+        ejes[v].set_xlabel("recall (ventanas de ataque detectadas)")
+    for v in ("D1", "D3"):
+        ejes[v].set_ylabel("precisión (alarmas que eran ataque)")
+    fig.legend(handles=[plt.Line2D([], [], color=GANADOR, lw=3, label="ganador de la vista"),
+                        plt.Line2D([], [], color=BASE, lw=3, label="línea base (una feature)"),
+                        plt.Line2D([], [], marker="o", ls="", color=GANADOR, ms=8, mec=FONDO,
+                                   label="punto de operación (≤ {:g} % de falsas alarmas)".format(
+                                       100 * tope_fpr)),
+                        plt.Line2D([], [], color=TINTA_2, lw=1, ls=":", label="azar")],
+               loc="upper center", ncol=4, bbox_to_anchor=(0.5, 1.0))
+    fig.suptitle("Curvas precisión-recall", y=1.04, fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
+def intervalos(res):
+    """PR-AUC con intervalo al 95 % (bootstrap por sesión). Los modelos cuyo
+    intervalo de diferencia con el ganador cruza el 0 van marcados con ≈."""
+    fig, ejes = _rejilla_2x2(7.5)
+    for v, ax in ejes.items():
+        rb = res.robustez(v)
+        g = rb["ganador"]
+        orden = sorted(rb["modelos"], key=lambda m: rb["modelos"][m]["pr_auc"])
+        for i, m in enumerate(orden):
+            info = rb["modelos"][m]
+            c = _color(m, g)
+            ax.plot([info["ic95"]["bajo"], info["ic95"]["alto"]], [i, i], color=c, lw=2,
+                    solid_capstyle="round")
+            ax.plot(info["pr_auc"], i, "o", color=c, ms=7, mec=c, mew=0, zorder=3)
+        etiquetas = []
+        for m in orden:
+            marca = " ≈" if m in rb.get("indistinguibles", []) else ""
+            etiquetas.append(m + marca)
+        ax.set_yticks(range(len(orden)))
+        ax.set_yticklabels(etiquetas)
+        for t in ax.get_yticklabels():
+            if t.get_text() == g:
+                t.set_color(GANADOR)
+                t.set_fontweight("bold")
+        ax.axvline(rb["modelos"][g]["pr_auc"], color=GANADOR, lw=1, ls=":")
+        ax.set_xlim(0, 1.03)
+        ax.set_title("{}  —  {} re-muestreos de sesiones".format(TITULOS[v], rb["n_bootstrap"]),
+                     loc="left")
+        ax.grid(axis="y", visible=False)
+    for v in ("D3", "D4"):
+        ejes[v].set_xlabel("PR-AUC (punto) e intervalo al 95 % (barra)")
+    fig.suptitle("¿La diferencia es real?  ≈ = indistinguible del ganador (el intervalo de la diferencia cruza 0)",
+                 fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
+def antifuga(res):
+    """Por vista: PR-AUC real de LR y RF contra la nube de 30 corridas con
+    etiquetas desplazadas, el modelo con solo metadatos y la línea base."""
+    fig, ejes = _rejilla_2x2()
+    for v, ax in ejes.items():
+        a = res.autenticidad(v)
+        filas = []
+        meta = max(r["pr_auc"] for r in a["metadatos"].values())
+        filas.append(("solo metadatos (mejor)", [meta], OTRO))
+        for d in a["desplazadas"]:
+            filas.append(("{} con etiquetas desplazadas".format(d["modelo"]), d["pr_auc_desplazadas"], OTRO))
+        filas.append(("línea base (features)", [a["pr_auc_base_features"]], BASE))
+        for d in a["desplazadas"]:
+            filas.append(("{} real".format(d["modelo"]), [d["pr_auc_real"]], GANADOR))
+        rng = np.random.RandomState(0)
+        for i, (nombre, vals, c) in enumerate(filas):
+            jit = rng.uniform(-0.15, 0.15, len(vals)) if len(vals) > 1 else [0]
+            ax.plot(vals, np.full(len(vals), i) + jit, "o", color=c, ms=6 if len(vals) > 1 else 9,
+                    mec=FONDO, mew=1.5, alpha=0.9)
+        ax.axvline(a["proporcion_positivos"], color=TINTA_2, lw=1, ls=":")
+        ax.text(a["proporcion_positivos"] + 0.012, -0.45, "azar", fontsize=7, color=TINTA_2, va="center")
+        ax.set_yticks(range(len(filas)))
+        ax.set_yticklabels([f[0] for f in filas])
+        ax.set_xlim(0, 1.03)
+        p = max(d["p_valor"] for d in a["desplazadas"])
+        ax.set_title("{}  —  {} · p = {:.3f}".format(
+            TITULOS[v], "sin fuga" if not a["fuga_metadatos"] else "POSIBLE FUGA", p), loc="left")
+        ax.grid(axis="y", visible=False)
+    for v in ("D3", "D4"):
+        ejes[v].set_xlabel("PR-AUC")
+    fig.suptitle("Pruebas anti-fuga: sin el tráfico real, los modelos caen al azar",
+                 fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
+def victima(res):
+    """Falsas alarmas sobre ventanas de la víctima en el umbral de operación."""
+    fig, ejes = _rejilla_2x2()
+    for v, ax in ejes.items():
+        doc = res.anidado(v)
+        g = doc["seleccion"]["ganador"]
+        orden = sorted(doc["modelos"], key=lambda m: doc["modelos"][m]["fp_victima"])
+        vals = [doc["modelos"][m]["fp_victima"] for m in orden]
+        ax.barh(range(len(orden)), vals, color=[_color(m, g) for m in orden], height=0.7,
+                edgecolor=FONDO, linewidth=2)
+        for i, x in enumerate(vals):
+            ax.text(x + max(vals) * 0.01 + 1, i, str(x), va="center", fontsize=8, color=TINTA)
+        ax.set_yticks(range(len(orden)))
+        ax.set_yticklabels(orden)
+        for t in ax.get_yticklabels():
+            if t.get_text() == g:
+                t.set_color(GANADOR)
+                t.set_fontweight("bold")
+        ax.set_xlim(0, max(max(vals), 10) * 1.15)
+        ax.set_title(TITULOS[v], loc="left")
+        ax.grid(axis="y", visible=False)
+    for v in ("D3", "D4"):
+        ejes[v].set_xlabel("falsas alarmas sobre la víctima (ventanas, umbral de operación)")
+    fig.suptitle("Falsas alarmas sobre la víctima: en la Parte 3 serían bloquear a quien se defiende",
+                 fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
+def extrapolacion_d3(res, carpeta_dataset, lote="entrenamiento"):
+    """D3: tasa de cada sesión de ataque y puntaje medio que le dan DT y LR
+    cuando esa sesión no estuvo en su entrenamiento."""
+    df = pd.read_csv(os.path.join(carpeta_dataset, "D3_spoofing.csv"))
+    df = df[df["lote"] == lote].reset_index(drop=True)
+    oof = res.oof("D3")
+    pos = df["label"] == 1
+    t = pd.DataFrame({"sesion": df.loc[pos, "session_id"].str.slice(0, 17),
+                      "rx_pps": df.loc[pos, "rx_pps"], "DT": oof.loc[pos, "DT"],
+                      "LR": oof.loc[pos, "LR"], "pliegue": oof.loc[pos, "pliegue"]})
+    g = t.groupby("sesion").agg(rx_pps=("rx_pps", "median"), DT=("DT", "mean"), LR=("LR", "mean"),
+                                pliegue=("pliegue", "first")).sort_values("rx_pps")
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 3.8))
+    x = range(len(g))
+    nombres = [s.replace("entrenamiento-", "ses. ") for s in g.index]
+    peor = int(np.argmin(g["DT"].to_numpy()))
+    a1.bar(x, g["rx_pps"], color=[BASE if i == peor else OTRO for i in x], width=0.7,
+           edgecolor=FONDO, linewidth=2)
+    a1.set_xticks(list(x))
+    a1.set_xticklabels(nombres, rotation=45, ha="right")
+    a1.set_ylabel("rx_pps mediano del atacante")
+    a1.set_title("Tasa de ataque por sesión", loc="left")
+    a1.grid(axis="x", visible=False)
+    a1.set_ylim(0, g["rx_pps"].max() * 1.3)
+    a1.annotate("la más lenta: fuera del\nrango que vio el árbol", (peor, g["rx_pps"].iloc[peor]),
+                xytext=(peor + 0.2, g["rx_pps"].max() * 1.12), fontsize=8, color=TINTA,
+                arrowprops=dict(arrowstyle="-", color=TINTA_2, lw=1))
+    a2.plot(list(x), g["DT"], "o", color=OTRO, ms=11, mec=FONDO, mew=2, label="DT (árbol)")
+    a2.plot(list(x), g["LR"], "o", color=GANADOR, ms=8, mec=FONDO, mew=2, label="LR (ganador)")
+    a2.set_xticks(list(x))
+    a2.set_xticklabels(nombres, rotation=45, ha="right")
+    a2.set_ylim(-0.05, 1.08)
+    a2.set_ylabel("puntaje medio fuera de pliegue")
+    a2.set_title("Lo que le dan los modelos sin haberla visto", loc="left")
+    a2.legend(loc="center right")
+    fig.suptitle("D3: el árbol no extrapola a una tasa que no vio; la LR sí", fontweight="bold",
+                 color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
+def exportar_todo(res, carpeta_dataset, destino, tope_fpr=0.01):
+    """Guarda todos los gráficos como PNG (150 ppp) en `destino`. Devuelve las rutas."""
+    os.makedirs(destino, exist_ok=True)
+    figuras = {
+        "01_comparacion_modelos": lambda: comparacion(res),
+        "02_curvas_pr": lambda: curvas_pr(res, tope_fpr),
+        "03_intervalos_bootstrap": lambda: intervalos(res),
+        "04_antifuga": lambda: antifuga(res),
+        "05_falsas_alarmas_victima": lambda: victima(res),
+        "06_extrapolacion_d3": lambda: extrapolacion_d3(res, carpeta_dataset),
+    }
+    rutas = []
+    for nombre, f in figuras.items():
+        fig = f()
+        ruta = os.path.join(destino, nombre + ".png")
+        fig.savefig(ruta, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        rutas.append(ruta)
+    return rutas

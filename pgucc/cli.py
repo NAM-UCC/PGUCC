@@ -14,6 +14,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc entrenar [--rapido] [--vista V] [--modelo M]   compara modelos y elige el ganador (trainer)
     pgucc autenticidad [--vista V] [--modelo M] [-n N]   pruebas anti-fuga (trainer)
     pgucc robustez [--vista V] [-n N]  intervalos por bootstrap de sesiones + Wilcoxon (trainer)
+    pgucc graficos                    PNG de los resultados de la Parte 2 (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -406,6 +407,20 @@ def _robustez(args):
     return 0
 
 
+def _graficos(args):
+    import os
+
+    from pgucc.modelado import graficos
+    pr = composicion.protocolo(args.protocolo)
+    carpeta = composicion.carpeta_modelos(pr.dataset)
+    res = graficos.Resultados(carpeta, composicion.carpeta_dataset(pr.dataset))
+    destino = os.path.join(carpeta, "graficos")
+    for r in graficos.exportar_todo(res, composicion.carpeta_dataset(pr.dataset), destino,
+                                    pr.tope_fpr):
+        print(r)
+    return 0
+
+
 def _imprimir_captura(carpeta):
     import json
     import os
@@ -548,6 +563,10 @@ def parser():
     rb.add_argument("-n", type=int, default=2000, help="re-muestreos de sesiones")
     rb.add_argument("--protocolo")
     rb.set_defaults(func=_robustez)
+
+    gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
+    gr.add_argument("--protocolo")
+    gr.set_defaults(func=_graficos)
 
     pr = sub.add_parser("procesar", help="maestro.csv + validación contra pcap de sesiones grabadas")
     pr.add_argument("carpetas", nargs="+")

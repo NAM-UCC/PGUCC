@@ -68,7 +68,8 @@ Se mantienen las reglas de la Parte 1. Lo nuevo:
 | `modelado/errores.py` | modelado | Desglose de errores por tipo, `pps_real`, rol (víctima), flash crowd | pandas |
 | `modelado/artefactos.py` | modelado | Guardar y cargar `modelo.joblib` + `modelo.json` | joblib |
 | `cli.py` | entrada | `pgucc entrenar`, `pgucc evaluar-final` | `composicion` |
-| `notebooks/entrenamiento.ipynb` | presentación | Exploración, tablas y gráficos. **No tiene lógica propia** | `pgucc.modelado` |
+| `notebooks/01_datos_y_pliegues.ipynb`, `02_resultados.ipynb` | presentación | Exploración, tablas y gráficos (02 adelantado del 2.6 a pedido del usuario). **No tienen lógica propia** | `pgucc.modelado` |
+| `modelado/graficos.py` | modelado | Los gráficos de resultados (matplotlib), usados por el notebook y por `pgucc graficos` (PNG) | matplotlib |
 | `lstm/` | experimento | Secuencias de N ventanas por puerto, mismos pliegues y métricas | PyTorch |
 
 `modelado/` es una capa nueva que puede usar numpy, pandas y sklearn. `nucleo/`

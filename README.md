@@ -51,6 +51,7 @@ docker compose exec mininet python3 -m unittest tests.integracion.test_validacio
 ./lab trainer pgucc entrenar           # con ajuste anidado; elige el ganador de cada vista (~14 min)
 ./lab trainer pgucc autenticidad       # pruebas anti-fuga (~10 min)
 ./lab trainer pgucc robustez           # intervalos por bootstrap de sesiones + Wilcoxon (~4 min)
+./lab trainer pgucc graficos           # PNG de resultados (también en notebooks/02_resultados)
 ./lab jupyter-down
 ```
 
