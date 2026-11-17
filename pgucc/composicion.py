@@ -41,6 +41,10 @@ def carpeta_dataset(nombre):
     return os.path.join(DATOS, "datasets", nombre)
 
 
+def carpeta_modelos(dataset):
+    return os.path.join(DATOS, "modelos", dataset)
+
+
 def carpeta_sesion(lote, sid):
     return os.path.join(DATOS, "lotes", lote, "sesiones", sid)
 

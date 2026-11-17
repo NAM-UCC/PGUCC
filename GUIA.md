@@ -384,6 +384,57 @@ navegador:
       notebooks/01_datos_y_pliegues.ipynb
 ```
 
+### 10.5 Primera comparación de modelos (modo rápido)
+
+```bash
+./lab trainer pgucc entrenar --rapido                         # 4 vistas × 9 modelos (~2 min)
+./lab trainer pgucc entrenar --rapido --vista D3              # una vista
+./lab trainer pgucc entrenar --rapido --vista D1 --modelo RF --modelo LR   # algunos modelos
+```
+Compara los modelos **con sus parámetros por defecto** (el ajuste llega en 2.3)
+usando los 5 pliegues por sesión. En cada pliegue entrena con 4/5 de las
+sesiones y puntúa la quinta parte restante. Al final, cada ventana tiene un
+puntaje de un modelo que **nunca vio su sesión**, y de ahí salen las métricas.
+
+**Los modelos** (sigla → modelo):
+
+| Sigla | Modelo | Cómo compensa el desbalance |
+|---|---|---|
+| BASE | Línea base: una sola feature como puntaje (elige la mejor) | — |
+| LR | Regresión logística | pesos de clase |
+| DT | Árbol de decisión | pesos de clase |
+| RF | Random Forest (200 árboles) | pesos de clase |
+| HGB | Gradient Boosting (HistGB) | pesos por fila |
+| GNB | Gaussian Naive Bayes | pesos por fila |
+| SVC | Máquina de soporte, kernel RBF | pesos de clase |
+| KNN | K vecinos (k = 15) | no admite pesos |
+| MLP | Red neuronal (32 y 16 neuronas) | no admite pesos |
+
+LR, SVC, KNN y MLP reciben las features con `log1p` y estandarizadas, porque
+las tasas van de 0 a decenas de miles. Ese paso se ajusta solo con las sesiones
+de entrenamiento de cada pliegue. La línea base va siempre: si un modelo no le
+gana, no aporta nada.
+
+**Cómo leer la tabla:**
+
+| Columna | Significa |
+|---|---|
+| PR-AUC | Calidad del modelo sin importar el umbral: 1 = perfecto, y al azar ≈ % de positivos (1–3 %). **Con esta se elige** |
+| PR-AUC pliegues (mín–máx) | Si varía mucho entre pliegues, el modelo depende de qué sesiones le tocaron |
+| recall | % de ventanas de ataque detectadas con el umbral de operación |
+| precisión | De las alarmas, % que eran ataque de verdad |
+| FPR | % de ventanas normales marcadas como ataque (tope: 1 %) |
+| FP víctima | Falsas alarmas sobre la víctima: en la Parte 3 serían bloquear a quien se defiende |
+| entrenar s / pred ms/1000 | Costo de entrenar y de predecir 1000 ventanas (importa para el controlador) |
+
+**El umbral de operación:** entre los umbrales que dejan como máximo 1 % de
+ventanas normales en alarma, se usa el que detecta más ataques y, a igualdad,
+el más alto. Así no se gastan falsas alarmas que no hacen falta.
+
+Resultados en `datos/modelos/dataset-v1/rapido/`: `<vista>.json` con las
+métricas, versiones y protocolo, y `<vista>_oof.csv.gz` con el puntaje de cada
+ventana por modelo, que se usará en el análisis de errores.
+
 ### Recorrido de prueba de la Parte 2 (se amplía con cada incremento)
 
 1. `./lab test-docker`: tres suites en `OK`, la del trainer sin `skipped`.
@@ -391,3 +442,6 @@ navegador:
    sesión con positivos.
 3. `./lab jupyter`, abrir la dirección y ejecutar `01_datos_y_pliegues` (menú
    *Run → Run All Cells*). Después, `./lab jupyter-down`.
+4. `./lab trainer pgucc entrenar --rapido`: tabla por vista; ningún modelo
+   debería perder contra BASE por mucho y los resultados quedan en
+   `datos/modelos/dataset-v1/rapido/`.

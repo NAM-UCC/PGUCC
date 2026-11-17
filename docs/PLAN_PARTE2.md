@@ -1,7 +1,7 @@
 # Parte 2: entrenamiento, validación y elección de los modelos
 
 > Estado: **aprobado** (2026-11-17), en construcción. Las decisiones de la sección 1
-> las tomó el usuario el 2026-11-17. Hecho: 2.1.
+> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2.
 
 ## 0. Qué entrega la Parte 2
 
@@ -39,8 +39,8 @@ datos/datasets/dataset-v1/D?_*.csv
 | Validación | **GroupKFold estratificado por sesión, 5 pliegues**, solo con el lote de entrenamiento. Las filas de una sesión nunca quedan a ambos lados. El lote de prueba no se toca hasta la evaluación final |
 | Modelos | LR, Árbol, Random Forest, HistGradientBoosting, Gaussian NB, SVC, KNN, MLP. Se entrenan todos y **solo el mejor de cada vista** pasa a la prueba final y a la integración |
 | Líneas base | Umbral simple sobre una feature (la mejor por vista). Todo modelo tiene que ganarle |
-| Métrica | Elección por **PR-AUC**. Después, umbral de operación con **≤ 1 % de ventanas normales** marcadas como ataque |
-| Desbalance | **Pesos de clase** (`class_weight='balanced'`). GNB y KNN no los admiten y se reporta así. No se crean filas sintéticas ni se borran filas |
+| Métrica | Elección por **PR-AUC**. Después, umbral de operación con **≤ 1 % de ventanas normales** marcadas como ataque: entre los umbrales que cumplen el tope, el de máximo recall y, a igualdad, el más alto, para no gastar falsas alarmas que no hacen falta (`nucleo/umbral.py`; corregido en 2.2) |
+| Desbalance | **Pesos de clase** "balanced". En sklearn 0.24: `class_weight` en LR, DT, RF y SVC; pesos por fila al entrenar en HistGB y GNB; **KNN y MLP no admiten pesos** y se reporta así (verificado en 2.2). No se crean filas sintéticas ni se borran filas |
 | Hiperparámetros | **Rejilla pequeña** (3–6 combinaciones por modelo) con **validación anidada**: el ajuste nunca ve la sesión con la que se evalúa |
 | Features | Las **mismas 7**, sin contexto temporal. El contexto lo explora la LSTM |
 | Víctima | Sigue siendo **negativa** (es lo que verá el defensor) y sus falsas alarmas se reportan aparte |
@@ -61,9 +61,9 @@ Se mantienen las reglas de la Parte 1. Lo nuevo:
 | `modelado/datos.py` | modelado | Carga de una vista con tipos y verificación, filtro por lote, `X, y, grupos`, conteos por sesión | pandas |
 | `nucleo/eventos.py` | núcleo | Predicciones por ventana → eventos de ataque: % detectados, segundos hasta la primera detección, falsas alarmas por hora | biblioteca estándar |
 | `nucleo/estadistica.py` | núcleo | Bootstrap por sesión (intervalos) y Wilcoxon pareado | biblioteca estándar |
-| `modelado/catalogo.py` | modelado | Los 8 modelos + líneas base, cada uno con su rejilla y su escalado (SVC, KNN, MLP y LR escalan; los árboles no) | sklearn |
+| `modelado/catalogo.py` | modelado | Los 8 modelos + línea base, cada uno con su rejilla, su forma de balancear y su escalado (LR, SVC, KNN y MLP: log1p + estandarización dentro del pipeline; árboles y GNB no) | sklearn |
 | `modelado/evaluacion.py` | modelado | Validación anidada → predicciones fuera de pliegue por modelo | sklearn, pandas, `nucleo` |
-| `modelado/umbral.py` | modelado | Umbral con FPR ≤ 1 % sobre predicciones fuera de pliegue | numpy |
+| `nucleo/umbral.py` | núcleo | Umbral con FPR ≤ 1 %, matriz de confusión y PR-AUC en biblioteca estándar (el defensor aplicará la misma regla; la PR-AUC coincide con la de sklearn) | biblioteca estándar |
 | `modelado/autenticidad.py` | modelado | Modelo solo con metadatos y etiquetas barajadas | sklearn |
 | `modelado/errores.py` | modelado | Desglose de errores por tipo, `pps_real`, rol (víctima), flash crowd | pandas |
 | `modelado/artefactos.py` | modelado | Guardar y cargar `modelo.joblib` + `modelo.json` | joblib |

@@ -47,6 +47,7 @@ docker compose exec mininet python3 -m unittest tests.integracion.test_validacio
 # Parte 2 (entrenamiento; no necesita la red levantada)
 ./lab jupyter                     # JupyterLab con sklearn 0.24 (imprime la URL con token)
 ./lab trainer pgucc pliegues      # pliegues por sesión de cada vista
+./lab trainer pgucc entrenar --rapido   # 8 modelos + línea base por vista, sin ajuste
 ./lab jupyter-down
 ```
 
@@ -73,3 +74,4 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 1.5 Maestro + validación pcap + tasa real | ✅ |
 | 1.6 Lotes + fusión | ✅ |
 | 2.1 Contenedor trainer + carga de vistas + pliegues por sesión | ✅ |
+| 2.2 Catálogo de 8 modelos + línea base + evaluación por sesión + umbral | ✅ |

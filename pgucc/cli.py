@@ -11,6 +11,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc fusionar --nombre NOMBRE    dataset maestro + D1–D4 + resumen.json
     pgucc lotes                       estado de los lotes en disco
     pgucc pliegues [--vista V]        pliegues por sesión de la Parte 2 (contenedor trainer)
+    pgucc entrenar --rapido [--vista V] [--modelo M]   compara modelos sin ajuste (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -244,6 +245,40 @@ def _pliegues(args):
     return 1 if malas else 0
 
 
+def _entrenar(args):
+    """Compara los modelos del catálogo por vista con validación por sesión."""
+    import time
+
+    from pgucc.modelado import catalogo, datos, evaluacion
+    if not args.rapido:
+        print("por ahora solo existe el modo --rapido (sin ajuste); el anidado llega en 2.3")
+        return 2
+    pr = composicion.protocolo(args.protocolo)
+    carpeta = composicion.carpeta_dataset(pr.dataset)
+    siglas = args.modelo or catalogo.SIGLAS
+    for s in siglas:
+        if s not in catalogo.SIGLAS:
+            print("modelo desconocido {}; son {}".format(s, " ".join(catalogo.SIGLAS)))
+            return 2
+    if "BASE" not in siglas:
+        siglas = ["BASE"] + siglas            # la línea base va siempre
+    t0 = time.time()
+    for v in args.vista or pr.vistas:
+        df = datos.cargar_vista(carpeta, v, pr.lote_entrenamiento)
+        print("== {}: {} filas, {} positivos ({:.2%}), {} pliegues por sesión".format(
+            v, len(df), int(df["label"].sum()), df["label"].mean(), pr.k_externo), flush=True)
+        res, oof = evaluacion.evaluar(df, siglas, pr, log=lambda m: print(m, flush=True))
+        print(evaluacion.tabla(res).to_string(float_format=lambda x: "{:.3f}".format(x)))
+        base = res["BASE"].get("detalle_por_pliegue", [])
+        if base:
+            print("   línea base por pliegue: " + ", ".join(base))
+        ruta = evaluacion.guardar(composicion.carpeta_modelos(pr.dataset), v, "rapido",
+                                  res, oof, pr)
+        print("   guardado en " + ruta, flush=True)
+    print("total {:.1f} min".format((time.time() - t0) / 60))
+    return 0
+
+
 def _imprimir_captura(carpeta):
     import json
     import os
@@ -363,6 +398,13 @@ def parser():
     pg.add_argument("--detalle", action="store_true", help="listar las sesiones de cada pliegue")
     pg.add_argument("--protocolo", help="por defecto $PGUCC_PROTOCOLO o config/modelado.yaml")
     pg.set_defaults(func=_pliegues)
+
+    en = sub.add_parser("entrenar", help="comparar modelos por vista (trainer)")
+    en.add_argument("--rapido", action="store_true", help="sin ajuste de hiperparámetros (2.2)")
+    en.add_argument("--vista", action="append", help="solo esta vista (repetible)")
+    en.add_argument("--modelo", action="append", help="solo este modelo (repetible); BASE va siempre")
+    en.add_argument("--protocolo")
+    en.set_defaults(func=_entrenar)
 
     pr = sub.add_parser("procesar", help="maestro.csv + validación contra pcap de sesiones grabadas")
     pr.add_argument("carpetas", nargs="+")
