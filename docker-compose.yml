@@ -45,3 +45,28 @@ services:
       - ./:/opt/pgucc:ro
       - ./datos:/opt/pgucc/datos
       - /lib/modules:/lib/modules:ro   # módulos de OVS del kernel del anfitrión
+
+  # Entrenamiento (Parte 2). Perfil "train": no arranca con `./lab up`.
+  #   ./lab jupyter            JupyterLab en http://127.0.0.1:8888 (token en .env)
+  #   ./lab trainer <comando>  p. ej. ./lab trainer pgucc pliegues
+  trainer:
+    build:
+      context: .
+      dockerfile: docker/trainer.Dockerfile
+    profiles: [train]
+    user: "1000:1000"                 # lo que escribe queda del usuario, no de root
+    environment:
+      - PGUCC_DATOS=/opt/pgucc/datos
+      - PGUCC_PROTOCOLO=/opt/pgucc/config/modelado.yaml   # rutas absolutas: el notebook
+      - PGUCC_EXPERIMENTO=/opt/pgucc/config/experimento.yaml   # corre desde notebooks/
+      - JUPYTER_TOKEN=${JUPYTER_TOKEN:-}
+    volumes:
+      - ./:/opt/pgucc:ro
+      - ./datos:/opt/pgucc/datos
+      - ./notebooks:/opt/pgucc/notebooks   # los notebooks se guardan
+    # Sin token no arranca: el puerto queda abierto fuera de la VM.
+    command: ["sh", "-c", "[ -n \"$$JUPYTER_TOKEN\" ] || { echo 'falta JUPYTER_TOKEN (usa ./lab jupyter)'; exit 1; };
+              exec jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --notebook-dir=/opt/pgucc
+              --ServerApp.token=\"$$JUPYTER_TOKEN\" --ServerApp.password=''"]
+    ports:
+      - "8888:8888"

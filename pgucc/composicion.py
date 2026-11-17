@@ -27,7 +27,18 @@ def experimento(ruta=None):
     return yaml_archivo.cargar_experimento(ruta or EXPERIMENTO)
 
 
+PROTOCOLO = os.environ.get("PGUCC_PROTOCOLO", "config/modelado.yaml")
+
+
+def protocolo(ruta=None):
+    return yaml_archivo.cargar_protocolo(ruta or PROTOCOLO)
+
+
 DATOS = os.environ.get("PGUCC_DATOS", "datos")
+
+
+def carpeta_dataset(nombre):
+    return os.path.join(DATOS, "datasets", nombre)
 
 
 def carpeta_sesion(lote, sid):

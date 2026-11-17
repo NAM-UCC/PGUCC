@@ -44,3 +44,10 @@ class TestCapas(unittest.TestCase):
                 self.assertFalse(mod.startswith("pgucc.adaptadores") or mod.split(".")[0]
                                  in ("mininet", "ryu", "yaml", "dpkt"),
                                  "{} importa {}".format(os.path.basename(ruta), mod))
+
+    def test_modelado_no_conoce_la_red(self):
+        for ruta in _modulos(os.path.join(PAQ, "modelado")):
+            for mod in _imports(ruta):
+                self.assertFalse(mod.startswith(("pgucc.adaptadores", "pgucc.casos"))
+                                 or mod.split(".")[0] in ("mininet", "ryu", "yaml", "dpkt"),
+                                 "{} importa {}".format(os.path.basename(ruta), mod))

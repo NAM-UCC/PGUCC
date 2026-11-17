@@ -30,6 +30,7 @@ ryu_apps/ ──► nucleo/, adaptadores/
 |---|---|---|
 | `controller` (Alpine, Ryu 4.34) | 3.8 | `ryu_apps.reenvio` + `ryu_apps.colector` y FlowManager |
 | `mininet` (Ubuntu 22.04) | 3.10 | `pgucc` CLI: red, generador, tcpdump, maestro, validación, fusión |
+| `trainer` (perfil `train`) | 3.8 | `pgucc.modelado` (sklearn 0.24 = controller), `pgucc pliegues`, JupyterLab |
 
 ## Mapa actual
 
@@ -45,6 +46,9 @@ ryu_apps/ ──► nucleo/, adaptadores/
 | `nucleo/features.py` | núcleo | Las 7 features (implementación única) |
 | `nucleo/vistas.py` | núcleo | D1–D4 |
 | `nucleo/vigilante.py` | núcleo | Lag de la VM → sesión `anomala` |
+| `nucleo/pliegues.py` | núcleo | Pliegues por sesión estratificados, externos e internos (Parte 2) |
+| `nucleo/protocolo.py` | núcleo | `config/modelado.yaml` validado (Parte 2) |
+| `modelado/datos.py` | modelado | Vistas D1–D4 → DataFrame, `X, y, grupos` (pandas; corre en `trainer`) |
 | `puertos.py` | puertos | `Red`, `Lanzador`/`Proceso`, `Reloj`, `Grabador`, `AlmacenSesion` |
 | `adaptadores/yaml_archivo.py` | adaptador | YAML ↔ `Topologia` / `Experimento` |
 | `adaptadores/mininet_red.py` | adaptador | `Red` sobre Mininet/OVS |
@@ -56,4 +60,7 @@ ryu_apps/ ──► nucleo/, adaptadores/
 | `composicion.py` | raíz | Arma `RedMininet` desde el entorno |
 | `cli.py` | entrada | `pgucc red`, `planear`, `sesion`, `topologia generar` |
 
-`tests/unit/test_arquitectura.py` hace cumplir las reglas 1 y 2 leyendo los imports.
+`modelado/` (Parte 2) puede usar pandas, numpy y scikit-learn, pero no conoce
+la red: no importa `adaptadores/`, `casos/`, mininet, ryu, yaml ni dpkt.
+
+`tests/unit/test_arquitectura.py` hace cumplir las reglas 1 y 2 y la de `modelado/` leyendo los imports.

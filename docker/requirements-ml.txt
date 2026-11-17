@@ -1,0 +1,9 @@
+# Bibliotecas de ML que deben ser IDÉNTICAS al entrenar (trainer) y al cargar
+# el modelo en el defensor (controller, Parte 3). joblib guarda el objeto de
+# scikit-learn tal cual: con otra versión puede no cargar o predecir distinto.
+# Son las que Alpine 3.13 (base del controller) trae precompiladas
+# (py3-scikit-learn=0.24.0-r0 …); por eso son de 2020-2021 y Python 3.8.
+scikit-learn==0.24.0
+joblib==1.0.0
+numpy==1.19.5
+scipy==1.5.2

@@ -4,7 +4,7 @@ import hashlib
 
 import yaml
 
-from pgucc.nucleo import experimento, topologia
+from pgucc.nucleo import experimento, protocolo, topologia
 
 
 def leer(ruta):
@@ -28,3 +28,10 @@ def cargar_experimento(ruta):
     with open(ruta, "rb") as f:
         crudo = f.read()
     return experimento.desde_dict(yaml.safe_load(crudo), hashlib.sha256(crudo).hexdigest())
+
+
+def cargar_protocolo(ruta):
+    """Protocolo de la Parte 2 validado, con el sha256 del archivo."""
+    with open(ruta, "rb") as f:
+        crudo = f.read()
+    return protocolo.desde_dict(yaml.safe_load(crudo), hashlib.sha256(crudo).hexdigest())

@@ -1,0 +1,153 @@
+# Parte 2: entrenamiento, validación y elección de los modelos
+
+> Estado: **aprobado** (2026-11-17), en construcción. Las decisiones de la sección 1
+> las tomó el usuario el 2026-11-17. Hecho: 2.1.
+
+## 0. Qué entrega la Parte 2
+
+Para cada vista D1–D4 de `dataset-v1`, un **modelo ganador** guardado y listo
+para que el defensor lo cargue en la Parte 3. Además, la evidencia de que el
+ganador es **auténtico** (no hace trampa) y **efectivo** (detecta ataques reales
+con pocas falsas alarmas), lista para el documento de grado.
+
+```
+datos/datasets/dataset-v1/D?_*.csv
+        │  solo lote = entrenamiento
+        ▼
+ validación por sesión (5 pliegues externos)
+   └─ en cada pliegue: ajuste de hiperparámetros con pliegues internos por sesión
+        │
+        ▼
+ 8 modelos + líneas base  →  PR-AUC con intervalo  →  ganador por vista
+        │                                            (empate → el más liviano)
+        ├─ pruebas anti-fuga, robustez, análisis de errores, métricas por evento
+        ▼
+ umbral con ≤ 1 % de falsas alarmas  →  reentreno con las 28 sesiones
+        │
+        ▼
+ evaluación final, UNA sola vez, en el lote de prueba (10 sesiones)
+        │
+        ▼
+ datos/modelos/dataset-v1/<vista>/modelo.joblib + modelo.json + informe
+```
+
+## 1. Decisiones (usuario, 2026-11-17)
+
+| Tema | Decisión |
+|---|---|
+| Estructura | **4 modelos binarios**, uno por vista D1–D4. Cada vista elige su ganador |
+| Validación | **GroupKFold estratificado por sesión, 5 pliegues**, solo con el lote de entrenamiento. Las filas de una sesión nunca quedan a ambos lados. El lote de prueba no se toca hasta la evaluación final |
+| Modelos | LR, Árbol, Random Forest, HistGradientBoosting, Gaussian NB, SVC, KNN, MLP. Se entrenan todos y **solo el mejor de cada vista** pasa a la prueba final y a la integración |
+| Líneas base | Umbral simple sobre una feature (la mejor por vista). Todo modelo tiene que ganarle |
+| Métrica | Elección por **PR-AUC**. Después, umbral de operación con **≤ 1 % de ventanas normales** marcadas como ataque |
+| Desbalance | **Pesos de clase** (`class_weight='balanced'`). GNB y KNN no los admiten y se reporta así. No se crean filas sintéticas ni se borran filas |
+| Hiperparámetros | **Rejilla pequeña** (3–6 combinaciones por modelo) con **validación anidada**: el ajuste nunca ve la sesión con la que se evalúa |
+| Features | Las **mismas 7**, sin contexto temporal. El contexto lo explora la LSTM |
+| Víctima | Sigue siendo **negativa** (es lo que verá el defensor) y sus falsas alarmas se reportan aparte |
+| Validaciones | Las cuatro: anti-fuga, robustez estadística, análisis de errores y métricas por evento (sección 4) |
+| Entorno | **Jupyter + lógica en `pgucc`**. La lógica, probada, vive en el paquete. El notebook la usa para mostrar tablas y gráficos, y `pgucc entrenar` reproduce todo sin abrir Jupyter |
+| Versiones | Se entrena con **scikit-learn 0.24 / Python 3.8**, las mismas versiones del controlador, para que el `.joblib` cargue en el defensor sin conversión |
+| LSTM | **Experimento aparte**, en PyTorch (CPU) en su propio contenedor. No compite para el despliegue. Si queda **3.ª o mejor**, se revisa cómo darle datos en secuencia y cómo desplegarla |
+| D3 en prueba | Hoy tiene solo 3 sesiones con ataque. **Se decide después de ver la validación**: si el intervalo sale demasiado ancho, se generan más sesiones de prueba **antes** de la evaluación final, sin haberla mirado |
+
+## 2. Arquitectura
+
+Se mantienen las reglas de la Parte 1. Lo nuevo:
+
+| Módulo | Capa | Qué hace | Depende de |
+|---|---|---|---|
+| `nucleo/pliegues.py` | núcleo | Pliegues estratificados por sesión (sklearn 0.24 no trae `StratifiedGroupKFold`), externos e internos. Deterministas con semilla. Reparten primero el número de sesiones con positivos y luego los positivos | biblioteca estándar |
+| `nucleo/protocolo.py` | núcleo | `config/modelado.yaml` validado (dataset, lotes, semilla, k, tope de FPR, vistas); aparte del experimento para no cambiar su sha256 | biblioteca estándar |
+| `modelado/datos.py` | modelado | Carga de una vista con tipos y verificación, filtro por lote, `X, y, grupos`, conteos por sesión | pandas |
+| `nucleo/eventos.py` | núcleo | Predicciones por ventana → eventos de ataque: % detectados, segundos hasta la primera detección, falsas alarmas por hora | biblioteca estándar |
+| `nucleo/estadistica.py` | núcleo | Bootstrap por sesión (intervalos) y Wilcoxon pareado | biblioteca estándar |
+| `modelado/catalogo.py` | modelado | Los 8 modelos + líneas base, cada uno con su rejilla y su escalado (SVC, KNN, MLP y LR escalan; los árboles no) | sklearn |
+| `modelado/evaluacion.py` | modelado | Validación anidada → predicciones fuera de pliegue por modelo | sklearn, pandas, `nucleo` |
+| `modelado/umbral.py` | modelado | Umbral con FPR ≤ 1 % sobre predicciones fuera de pliegue | numpy |
+| `modelado/autenticidad.py` | modelado | Modelo solo con metadatos y etiquetas barajadas | sklearn |
+| `modelado/errores.py` | modelado | Desglose de errores por tipo, `pps_real`, rol (víctima), flash crowd | pandas |
+| `modelado/artefactos.py` | modelado | Guardar y cargar `modelo.joblib` + `modelo.json` | joblib |
+| `cli.py` | entrada | `pgucc entrenar`, `pgucc evaluar-final` | `composicion` |
+| `notebooks/entrenamiento.ipynb` | presentación | Exploración, tablas y gráficos. **No tiene lógica propia** | `pgucc.modelado` |
+| `lstm/` | experimento | Secuencias de N ventanas por puerto, mismos pliegues y métricas | PyTorch |
+
+`modelado/` es una capa nueva que puede usar numpy, pandas y sklearn. `nucleo/`
+sigue usando solo la biblioteca estándar. `tests/unit/test_arquitectura.py` se
+amplía para que lo haga cumplir.
+
+**Contenedores nuevos** (perfil `train`, no arrancan con `./lab up`):
+- `trainer`: Python 3.8 con scikit-learn 0.24.0, joblib 1.0.0, numpy 1.19.5,
+  scipy 1.5.2, pandas 1.1.5, matplotlib y JupyterLab. Monta el repo en solo
+  lectura y `datos/` con escritura.
+- `lstm`: Python 3.10 con PyTorch CPU y pandas. Solo lee los datasets.
+
+## 3. Protocolo de evaluación
+
+1. **Datos:** la vista `D?` de `dataset-v1`, solo `lote == entrenamiento`
+   (28 sesiones; D3 y D4 tienen positivos en 9 de ellas).
+2. **Pliegues externos:** 5, por sesión y estratificados para que cada pliegue
+   tenga sesiones con positivos. Semilla fija.
+3. **En cada pliegue externo:** se ajustan los hiperparámetros con 3 pliegues
+   internos por sesión (por PR-AUC), se reentrena con lo mejor y se predice el
+   pliegue externo.
+4. **Predicciones fuera de pliegue:** cada ventana de entrenamiento recibe una
+   probabilidad de un modelo que nunca vio su sesión. De ahí salen todas las
+   métricas.
+5. **Ganador por vista:** el mayor PR-AUC. Si su intervalo se pisa con el de un
+   modelo más liviano, gana el liviano (se puede explicar y pesa menos en el
+   controlador). La línea base puede ganar, y si gana se dice.
+6. **Umbral:** el que da FPR ≤ 1 % sobre las predicciones fuera de pliegue del
+   ganador.
+7. **Modelo final:** el ganador, con sus hiperparámetros y su umbral, se
+   reentrena con las 28 sesiones.
+8. **Evaluación final:** una sola vez sobre el lote de prueba, con el umbral ya
+   fijado. Los resultados se reportan tal cual salgan y **no se vuelve a elegir**.
+
+## 4. Autenticidad y efectividad
+
+| Prueba | Pregunta que responde | Cómo | Criterio |
+|---|---|---|---|
+| Modelo solo con metadatos | ¿Hay una pista escondida que no es el tráfico? | El ganador entrenado con `host, dpid, port, t_rel` | No le gana a la línea base. Si le gana, **hay fuga** y se para todo |
+| Etiquetas barajadas | ¿El resultado puede salir por casualidad? | Se barajan las etiquetas de sesiones completas, 30 veces, y se repite la validación | p-valor < 0,05 |
+| Bootstrap por sesiones | ¿Cuánto podría variar la métrica con otras sesiones? | 2000 re-muestreos de sesiones | Intervalo al 95 % en todas las tablas |
+| Wilcoxon pareado | ¿El modelo gana de forma consistente o en una sola sesión? | Métrica por sesión contra la línea base | Se reporta W y p (solo con ≥ 5 sesiones con positivos) |
+| Análisis de errores | ¿Dónde falla y por qué? | Falsos positivos por rol (víctima, legítimo, ocioso) y flash crowd. Falsos negativos por `attack_type` y por rango de `pps_real` | Tablas en el informe |
+| Métricas por evento | ¿Sirve para defender? | % de ataques detectados, segundos hasta la primera detección, falsas alarmas por hora de tráfico normal | Tablas en el informe; son la base de la Parte 3 |
+
+## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
+
+| # | Incremento | Criterio de terminado |
+|---|---|---|
+| 2.1 | Contenedor `trainer` + carga de vistas + `nucleo/pliegues.py` | `./lab jupyter` abre JupyterLab. Pruebas: ninguna sesión en dos pliegues, cada pliegue con positivos y pliegues idénticos con la misma semilla en 3.8 y 3.14 |
+| 2.2 | Catálogo de modelos + líneas base + evaluación simple (sin ajuste) + umbral | `pgucc entrenar --vista D1 --rapido` da PR-AUC y FPR por modelo. Prueba con datos sintéticos: un modelo perfecto da PR-AUC 1 y uno al azar ≈ proporción de positivos |
+| 2.3 | Validación anidada con rejillas + elección del ganador | Las 4 vistas evaluadas. Tiempo total medido. Prueba: el ajuste nunca recibe filas de la sesión de evaluación |
+| 2.4 | Autenticidad: metadatos, etiquetas barajadas, bootstrap, Wilcoxon | Prueba con un dataset sintético **con fuga plantada**: la prueba de metadatos la detecta |
+| 2.5 | Efectividad: análisis de errores + métricas por evento | Prueba: con una secuencia de predicciones conocida, el % detectado y la latencia dan lo esperado |
+| 2.6 | Notebook + informe + guardar ganadores + `pgucc evaluar-final` | Notebook ejecutado de punta a punta. `modelo.joblib` carga **dentro del contenedor controller**. Evaluación final hecha una sola vez y registrada |
+| 2.7 | LSTM (experimento aparte) | Mismos pliegues y métricas; puesto en la tabla comparativa |
+
+Antes de 2.6 se mira el intervalo de D3 y se decide si hacen falta más sesiones
+de prueba.
+
+## 6. Qué queda en disco
+
+```
+datos/modelos/dataset-v1/
+  validacion/<vista>.csv          predicciones fuera de pliegue por modelo
+  validacion/<vista>.json         métricas, intervalos, rejillas elegidas, tiempos
+  autenticidad/<vista>.json       fuga por metadatos, p-valor de etiquetas barajadas, Wilcoxon
+  <vista>/modelo.joblib           el ganador reentrenado con las 28 sesiones
+  <vista>/modelo.json             modelo, hiperparámetros, umbral, features, versiones, huella del dataset
+  final/<vista>.json              evaluación en el lote de prueba (se escribe una sola vez)
+  informe.html                    resumen para el documento
+```
+
+## 7. Riesgos
+
+| Riesgo | Plan |
+|---|---|
+| **SVC** con unas 46 000 filas y validación anidada puede tardar horas en la VM | Se mide en 2.2. Si pasa de unos 30 min por vista, se propone entrenar solo el SVC con una muestra de normales (los positivos completos) y se reporta. **Requiere tu aprobación** |
+| **KNN** guarda todas las filas y en el controlador sería pesado | Si gana, se reporta el costo de inferencia. El desempate por liviandad ya lo favorece poco |
+| D3 y D4 con positivos en solo 9 sesiones de entrenamiento | Pliegues estratificados para que cada uno tenga positivos. Intervalos honestos |
+| sklearn 0.24 es de 2020 | Todo lo necesario existe. `HistGradientBoosting` requiere `enable_hist_gradient_boosting`, y lo que falte se escribe en `nucleo/` |
+| La LSTM necesita secuencias continuas por puerto y la fusión quitó las ventanas de transición y con huecos | En 2.7 se arman las secuencias desde los `maestro.csv` de cada sesión, con las mismas reglas de exclusión al evaluar |

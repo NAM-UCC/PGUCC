@@ -5,7 +5,10 @@ dataset etiquetado de tráfico normal y de ataques DDoS, entrenar modelos de ML
 y defender la red desde el controlador. Proyecto de grado, Ingeniería de
 Sistemas, UCC Cali.
 
-Se construye por partes. Plan vigente: [`docs/PLAN_PARTE1.md`](docs/PLAN_PARTE1.md).
+Guía paso a paso con todos los comandos: [`GUIA.md`](GUIA.md).
+
+Se construye por partes. Parte 1 (datos): [`docs/PLAN_PARTE1.md`](docs/PLAN_PARTE1.md), terminada.
+Parte 2 (modelos): [`docs/PLAN_PARTE2.md`](docs/PLAN_PARTE2.md), en construcción.
 Arquitectura: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 Formato de los datos: [`docs/CONTRATO_DATOS.md`](docs/CONTRATO_DATOS.md).
 
@@ -40,6 +43,13 @@ docker compose exec mininet python3 -m unittest tests.integracion.test_captura -
 docker compose exec mininet python3 -m unittest tests.integracion.test_validacion -v   # ~2 min
 ```
 
+```bash
+# Parte 2 (entrenamiento; no necesita la red levantada)
+./lab jupyter                     # JupyterLab con sklearn 0.24 (imprime la URL con token)
+./lab trainer pgucc pliegues      # pliegues por sesión de cada vista
+./lab jupyter-down
+```
+
 FlowManager (GUI del controlador): http://127.0.0.1:8080
 
 ## Red
@@ -62,3 +72,4 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 1.4 Captura (tcpdump + colector Ryu) | ✅ |
 | 1.5 Maestro + validación pcap + tasa real | ✅ |
 | 1.6 Lotes + fusión | ✅ |
+| 2.1 Contenedor trainer + carga de vistas + pliegues por sesión | ✅ |

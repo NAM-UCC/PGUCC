@@ -7,10 +7,21 @@
 #   test-docker   pruebas puras en Python 3.10 (mininet) y 3.8 (controller)
 #   logs          log del controlador
 #   shell         bash dentro de mininet
+#   jupyter       JupyterLab de entrenamiento (Parte 2) y su URL con token
+#   jupyter-down  apaga JupyterLab
+#   trainer CMD   corre CMD en el contenedor de entrenamiento (p. ej. pgucc pliegues)
 set -euo pipefail
 cd "$(dirname "$0")"
 C="docker compose"
 UNIT="-m unittest discover -s tests/unit -t ."
+TRAIN="$C --profile train"
+
+token() {   # JUPYTER_TOKEN en .env (fuera de git); se crea la primera vez
+  if ! grep -qs '^JUPYTER_TOKEN=' .env; then
+    echo "JUPYTER_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(16))')" >> .env
+  fi
+  sed -n 's/^JUPYTER_TOKEN=//p' .env
+}
 
 case "${1:-}" in
   up)          mkdir -p datos; $C up -d --build --wait ;;
@@ -18,8 +29,14 @@ case "${1:-}" in
   pingall)     $C exec mininet pgucc red --pingall ;;
   test)        python3 $UNIT ;;
   test-docker) $C run --rm --no-deps mininet python3 $UNIT
-               $C run --rm --no-deps --entrypoint python3 -w /opt/pgucc controller $UNIT ;;
+               $C run --rm --no-deps --entrypoint python3 -w /opt/pgucc controller $UNIT
+               $TRAIN run --rm --no-deps trainer python3 $UNIT ;;
   logs)        $C logs -f controller ;;
   shell)       $C exec mininet bash ;;
-  *)           sed -n '2,10p' "$0"; exit 1 ;;
+  jupyter)     t=$(token); mkdir -p notebooks
+               $TRAIN up -d --build trainer
+               echo "JupyterLab: http://127.0.0.1:8888/lab?token=$t" ;;
+  jupyter-down) $TRAIN stop trainer && $TRAIN rm -f trainer ;;
+  trainer)     shift; $TRAIN run --rm --no-deps trainer "$@" ;;
+  *)           sed -n '2,13p' "$0"; exit 1 ;;
 esac

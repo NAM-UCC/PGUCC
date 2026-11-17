@@ -10,6 +10,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc generar [--limite L=N] [--fusionar NOMBRE]   graba los lotes (reanudable)
     pgucc fusionar --nombre NOMBRE    dataset maestro + D1–D4 + resumen.json
     pgucc lotes                       estado de los lotes en disco
+    pgucc pliegues [--vista V]        pliegues por sesión de la Parte 2 (contenedor trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -208,6 +209,41 @@ def _lotes(args):
     return 0
 
 
+def _pliegues(args):
+    """Pliegues externos (y, con --internos, los del ajuste) de cada vista,
+    según config/modelado.yaml. Corre en el contenedor trainer (pandas)."""
+    from pgucc.modelado import datos
+    from pgucc.nucleo import pliegues as P
+    pr = composicion.protocolo(args.protocolo)
+    carpeta = composicion.carpeta_dataset(args.dataset or pr.dataset)
+    print("dataset {}  lote {}  semilla {}  k_externo {}  k_interno {}".format(
+        carpeta, pr.lote_entrenamiento, pr.semilla, pr.k_externo, pr.k_interno))
+    malas = 0
+    for v in args.vista or pr.vistas:
+        df = datos.cargar_vista(carpeta, v, pr.lote_entrenamiento)
+        c = datos.conteos_por_sesion(df)
+        print("== {} ({} filas, {} positivos, {} sesiones, {} con positivos)".format(
+            v, len(df), int(df["label"].sum()), len(c), sum(1 for f, p in c.values() if p)))
+        try:
+            externos = P.anidados(c, pr.k_externo, pr.k_interno, pr.semilla)
+        except P.ErrorPliegues as e:
+            print("   no se puede: {}".format(e))
+            malas += 1
+            continue
+        grupos = [val for _, val, _ in externos]
+        for i, r in enumerate(P.resumen(c, grupos)):
+            print("   pliegue {}: {sesiones:2} sesiones ({sesiones_positivas} con positivos), "
+                  "{filas:6} filas, {positivos:4} positivos".format(i + 1, **r))
+            if args.internos:
+                internos = [ival for _, ival in externos[i][2]]
+                for j, ri in enumerate(P.resumen(c, internos)):
+                    print("      interno {}: {sesiones:2} sesiones ({sesiones_positivas} con "
+                          "positivos), {positivos:4} positivos".format(j + 1, **ri))
+            if args.detalle:
+                print("      " + " ".join(s.rsplit("-", 2)[0] for s in grupos[i]))
+    return 1 if malas else 0
+
+
 def _imprimir_captura(carpeta):
     import json
     import os
@@ -319,6 +355,14 @@ def parser():
     lo.add_argument("--config")
     lo.add_argument("--topologia")
     lo.set_defaults(func=_lotes)
+
+    pg = sub.add_parser("pliegues", help="pliegues por sesión de la Parte 2 (trainer)")
+    pg.add_argument("--vista", action="append", help="solo esta vista (repetible)")
+    pg.add_argument("--dataset", help="por defecto el de config/modelado.yaml")
+    pg.add_argument("--internos", action="store_true", help="mostrar también los pliegues internos")
+    pg.add_argument("--detalle", action="store_true", help="listar las sesiones de cada pliegue")
+    pg.add_argument("--protocolo", help="por defecto $PGUCC_PROTOCOLO o config/modelado.yaml")
+    pg.set_defaults(func=_pliegues)
 
     pr = sub.add_parser("procesar", help="maestro.csv + validación contra pcap de sesiones grabadas")
     pr.add_argument("carpetas", nargs="+")

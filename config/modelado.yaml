@@ -1,0 +1,12 @@
+# Protocolo de la Parte 2 (PGUCC). Se valida en pgucc/nucleo/protocolo.py.
+# Va aparte de experimento.yaml para no cambiar su sha256 (las sesiones grabadas
+# quedan atadas a él). Cambiar algo aquí cambia los pliegues y los resultados.
+
+dataset: dataset-v1          # datos/datasets/<dataset>/
+lote_entrenamiento: entrenamiento
+lote_prueba: prueba          # no se toca hasta la evaluación final
+semilla: 2026                # pliegues (externos e internos) y modelos
+k_externo: 5                 # pliegues por sesión para comparar modelos
+k_interno: 3                 # pliegues por sesión para ajustar hiperparámetros
+tope_fpr: 0.01               # umbral de operación: ≤ 1 % de ventanas normales marcadas
+vistas: [D1, D2, D3, D4]

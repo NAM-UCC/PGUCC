@@ -1,0 +1,393 @@
+# Guía de uso de PGUCC
+
+Esta guía explica, paso a paso, cómo funciona el proyecto y para qué sirve cada
+comando. Sirve para ponerlo a prueba de punta a punta cuando esté terminado.
+Se actualiza con cada parte: todo comando nuevo entra aquí con su explicación.
+
+> Todos los comandos se escriben desde la carpeta del proyecto:
+> `cd ~/Desktop/PGUCC`
+
+---
+
+## 0. Qué hace el proyecto, en una página
+
+```
+ Parte 1: datos                    Parte 2: modelos              Parte 3: defensa
+ ───────────────                   ────────────────              ────────────────
+ red SDN en Docker                 (por construir)               (por construir)
+   │
+   ▼
+ sesiones de 5 min con tráfico normal + ataques DDoS
+   │   (el generador sabe qué hace cada host → etiqueta exacta)
+   ▼
+ se graba: contadores OpenFlow cada 2 s + pcap en cada borde
+   │
+   ▼
+ maestro.csv por sesión (ventanas de 2 s × 12 puertos) + validación con el pcap
+   │
+   ▼
+ dataset: maestro + vistas D1–D4  ──────────────►  entrenar y elegir modelo ──► bloquear en vivo
+```
+
+- **La red:** un controlador Ryu y una red Mininet spine-leaf (2 spines,
+  3 leaves, 12 hosts `h1`–`h12`, IPs `10.1.1.1`–`10.1.1.12`). Corren en dos
+  contenedores Docker: `controller` y `mininet`.
+- **La etiqueta no se adivina.** La escribe el generador, que sabe qué proceso
+  lanzó en cada host y cuándo. El pcap solo sirve para **rechazar** sesiones
+  dudosas y nunca para corregir etiquetas.
+- **Dos lotes con semillas distintas:** `entrenamiento` (28 sesiones) para
+  entrenar y elegir el modelo, y `prueba` (10 sesiones) que se reserva para la
+  evaluación final.
+- **Cuatro vistas** del dataset, una por familia de ataque:
+
+| Vista | Ataques positivos |
+|---|---|
+| D1 `tcp_flood` | syn_flood, ack_flood, synack_flood |
+| D2 `volumetrico` | udp_flood, icmp_flood |
+| D3 `spoofing` | syn_flood_spoofed |
+| D4 `baja_tasa` | syn_low_rate |
+
+Más detalle: arquitectura en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md),
+formato de cada archivo en [`docs/CONTRATO_DATOS.md`](docs/CONTRATO_DATOS.md) y
+decisiones de la Parte 1 en [`docs/PLAN_PARTE1.md`](docs/PLAN_PARTE1.md).
+
+---
+
+## 1. Requisitos
+
+- Docker con Compose v2. Se comprueba con `docker compose version`.
+- Python 3 en el anfitrión, solo para las pruebas rápidas (`./lab test`) y
+  para crear el token de Jupyter.
+- Una VM estable: **4 vCPU** (con 6 se congelaba) y unos **4 GB libres en
+  disco** para una corrida grande.
+- No hace falta `make` ni `sudo`: los atajos están en el script `./lab`.
+
+---
+
+## 2. Levantar y verificar la red
+
+```bash
+./lab up
+```
+Construye las imágenes la primera vez y levanta `controller` y `mininet`.
+Espera a que el controlador escuche OpenFlow (puerto 6633). Las siguientes
+veces arranca en segundos.
+
+```bash
+./lab pingall
+```
+Crea la red, hace ping de todos contra todos y la apaga. **Debe decir
+`0.0 % de pérdida`** (132/132). Si no, la red no está lista y no tiene sentido
+generar datos.
+
+```bash
+./lab logs
+```
+Muestra en vivo el log del controlador Ryu (Ctrl+C para salir). Al conectar
+cada switch aparece un `ErrorMsg` con código 1,5: es conocido e inofensivo.
+
+```bash
+./lab shell        # abre bash dentro del contenedor mininet
+pgucc red          # (ya dentro) levanta la red y abre la CLI de Mininet
+```
+Sirve para explorar a mano, por ejemplo con `h1 ping h5` o `nodes`. Con
+`exit` se sale de Mininet y otra vez `exit` sale del contenedor.
+
+FlowManager, la interfaz web del controlador: <http://127.0.0.1:8080>
+
+```bash
+./lab down
+```
+Apaga los contenedores. **No borra datos**: todo lo grabado queda en `datos/`.
+
+---
+
+## 3. Pruebas automáticas
+
+```bash
+./lab test           # pruebas unitarias en el anfitrión (segundos)
+./lab test-docker    # las mismas en Python 3.10 (mininet) y 3.8 (controller)
+```
+Prueban la lógica pura: plan, etiquetas, ventanas, features, validación y
+fusión. Todas deben salir `OK`.
+
+Pruebas de integración, que necesitan la red levantada con `./lab up`:
+```bash
+docker compose exec mininet python3 -m unittest tests.integracion.test_lanzador -v
+docker compose exec mininet python3 -m unittest tests.integracion.test_captura -v
+docker compose exec mininet python3 -m unittest tests.integracion.test_validacion -v   # ~2 min
+```
+- `test_lanzador`: lanza y mata procesos en los hosts y detecta cuando uno muere.
+- `test_captura`: graba una sesión corta y revisa port stats y pcap.
+- `test_validacion`: graba una sesión buena (debe salir `ok`) y una saboteada
+  (debe salir `rechazada`).
+
+---
+
+## 4. Ver qué se va a generar (sin red)
+
+```bash
+docker compose run --rm --no-deps mininet pgucc planear
+docker compose run --rm --no-deps mininet pgucc planear --lote prueba
+docker compose run --rm --no-deps mininet pgucc planear --guardar datos/planes
+```
+Lee `config/experimento.yaml` y muestra el plan de cada sesión: qué ataques
+hay, en qué segundos y si hay flash crowd. También muestra cuántas sesiones
+tiene cada tipo de ataque (la cobertura). Al final comprueba que **ningún plan
+se repite entre lotes**, con la línea `huellas compartidas entre lotes: 0`.
+Con la misma semilla el plan sale siempre igual (reproducible). `--guardar`
+escribe cada plan como JSON.
+
+Para cambiar el experimento (duración, número de sesiones, tasas, semillas) se
+edita `config/experimento.yaml`. Si se cambia, el `experimento_sha256` cambia y
+las sesiones viejas ya no cuentan como hechas.
+
+---
+
+## 5. Probar una sola sesión
+
+```bash
+docker compose exec mininet pgucc sesion --lote prueba --idx 1
+```
+Corre la sesión número 1 del lote `prueba` completa (300 s) con captura. Al
+terminar construye su `maestro.csv` y la valida. Sale con código 0 si quedó `ok`.
+
+Variantes para probar rápido:
+```bash
+docker compose exec mininet pgucc sesion --lote prueba --idx 1 --recortar 60      # solo 60 s
+docker compose exec mininet pgucc sesion --lote prueba --idx 1 --sin-captura      # sin pcap ni port stats
+```
+Las sesiones recortadas quedan marcadas y **la fusión las rechaza**, así que no
+contaminan el dataset.
+
+Revisar o reprocesar una sesión ya grabada:
+```bash
+docker compose exec mininet pgucc revisar-captura datos/lotes/prueba/sesiones/<id>
+docker compose exec mininet pgucc procesar       datos/lotes/prueba/sesiones/<id>
+```
+- `revisar-captura`: dice si llegaron los port stats cada 2 s en los 12 puertos
+  y si tcpdump descartó paquetes.
+- `procesar`: vuelve a construir `maestro.csv` y `validacion.json`. Imprime, por
+  cada ataque, la tasa nominal y la real medida en el pcap (`pps_real`).
+
+**Cómo leer la salida de una sesión:**
+```
+entrenamiento-004-...: completa (lag máx 0.082 s)          ← la VM no se congeló (límite 3 s)
+captura: ok | port_stats ok (1824 líneas, 12 puertos) | pcap ok (descartes del kernel: 0)
+maestro: 1800 filas (150 ventanas x 12 puertos), 189 con ataque, ...
+validación: OK
+   e5  h2  syn_flood  59.2 s  nominal 1264.0 pps  real 953.4 pps (0.754x)  cobertura 1.0
+```
+hping3 entrega menos de lo que se le pide: alrededor de 0,7× a 1000 pps y
+0,52× a 3000 pps. Por eso se reporta la tasa real.
+
+---
+
+## 6. Generar el dataset completo
+
+```bash
+docker compose exec mininet pgucc generar --fusionar dataset-v1
+```
+Este es **el comando de la Parte 1**. Hace todo solo:
+
+1. Calcula los planes de los dos lotes y verifica que no compartan huellas.
+2. Corre cada sesión en vivo: 28 de entrenamiento y luego 10 de prueba, de
+   5 min cada una.
+3. Al terminar cada sesión construye su maestro y la valida contra el pcap.
+4. Si una sesión sale mal la repite una vez (`--reintentos 1`). Si quedan menos
+   de 2 GB libres en disco, se detiene.
+5. Al final fusiona las sesiones válidas en `datos/datasets/dataset-v1/`.
+
+Dura **unas 2 h 45 min** (la corrida del 2026-11-17 tardó 166 min). Para no
+depender de la terminal, se puede dejar en segundo plano guardando el log:
+```bash
+nohup docker compose exec -T mininet pgucc generar --fusionar dataset-v1 \
+      > datos/generar-v1.log 2>&1 &
+tail -f datos/generar-v1.log          # ver el avance (Ctrl+C solo deja de mirar)
+```
+
+**Es reanudable.** Si se corta (por apagar la VM, por ejemplo), basta con
+lanzar el mismo comando otra vez: salta los planes que ya tienen una sesión
+`ok` (`... ya está hecho, se salta`) y sigue con los que faltan.
+
+Corrida corta, para probar que todo funciona (unos 26 min):
+```bash
+docker compose exec mininet pgucc generar --limite entrenamiento=4 --limite prueba=2 --fusionar corta
+```
+
+Otros comandos del generador:
+```bash
+docker compose exec mininet pgucc lotes                                   # cuántos planes van hechos por lote
+docker compose exec mininet pgucc fusionar --nombre dataset-v1 --forzar   # rehacer solo la fusión
+```
+
+**Para regenerar desde cero** hay que mover o borrar `datos/lotes/`, porque si
+no el generador da por hechas las sesiones existentes:
+```bash
+mv datos/lotes datos/lotes-viejo      # o borrarla si ya no se necesita
+```
+
+---
+
+## 7. Qué queda en disco
+
+```
+datos/
+  lotes/<lote>/lote.json                  estado del lote (qué planes están hechos)
+  lotes/<lote>/sesiones/<id>/
+     plan.json        lo que se pensaba hacer
+     etiquetas.jsonl  lo que pasó de verdad (la fuente de las etiquetas)
+     sesion.json      metadatos: estado, lag de la VM, hosts
+     port_stats.jsonl contadores OpenFlow cada 2 s (la fuente de las features)
+     pcap/            una captura por puerto de borde (solo para validar)
+     captura.json     estado de la grabación
+     maestro.csv      una fila por (ventana de 2 s, puerto)
+     validacion.json  ok | rechazada, con motivos y pps_real por ataque
+  datasets/<nombre>/
+     maestro.csv                  todas las filas útiles, con columna `lote`
+     D1_tcp_flood.csv … D4_baja_tasa.csv   las cuatro vistas (columna `label`)
+     resumen.json                 sesiones aceptadas/rechazadas y conteos por vista y lote
+```
+
+Tamaños de `dataset-v1`: lotes 3,1 GB (casi todo pcap) y dataset 44 MB.
+`datos/` no entra en git.
+
+Ver el resumen del dataset:
+```bash
+python3 -m json.tool datos/datasets/dataset-v1/resumen.json | less
+head -3 datos/datasets/dataset-v1/D1_tcp_flood.csv
+```
+
+Columnas de las vistas: `lote, session_id, host, dpid, port, win_inicio,
+win_fin, t_rel`, las 7 features (`rx_pps, tx_pps, rx_Bps, tx_Bps,
+rx_bytes_por_pkt, tx_bytes_por_pkt, ratio_tx_rx_pkts`), `label` y la verdad
+(`label_ataque, label_victim, role, attack_type, traffic_type, transition`).
+
+---
+
+## 8. Problemas conocidos
+
+| Síntoma | Causa y solución |
+|---|---|
+| Sesiones `anomala`, lag de decenas de segundos, `RCU stall` en `journalctl -k` | La VM se congela. Con 4 vCPU (no 6) y sin la "tortuga" de Hyper-V en VirtualBox quedó estable |
+| `pingall` con pérdida | El controlador no terminó de arrancar: `./lab down && ./lab up` |
+| `*** Error setting resource limits` | Aviso de Mininet dentro de Docker, inofensivo |
+| `ErrorMsg ... 1,5` en el log del controlador | Inofensivo (EPERM al conectar los switches) |
+| El generador se detiene por disco | Quedan menos de 2 GB: liberar espacio y relanzar, porque es reanudable |
+| `datos/generar-v1.log` es de root | Se escribió desde el contenedor. Para borrarlo: `docker compose exec mininet rm /opt/pgucc/datos/generar-v1.log` |
+
+---
+
+## 9. Recorrido completo de prueba (Parte 1)
+
+1. `./lab up` y luego `./lab pingall`, que debe dar 0 % de pérdida.
+2. `./lab test` y `./lab test-docker`, que deben salir `OK`.
+3. `docker compose run --rm --no-deps mininet pgucc planear`, que debe mostrar
+   0 huellas compartidas.
+4. `docker compose exec mininet pgucc sesion --lote prueba --idx 1 --recortar 60`,
+   que debe terminar con `validación: OK`.
+5. `docker compose exec mininet pgucc generar --limite entrenamiento=4 --limite prueba=2 --fusionar corta`,
+   que debe producir `datos/datasets/corta/` con D1–D4.
+6. (Opcional, unas 3 h) `pgucc generar --fusionar dataset-v1` para la corrida completa.
+7. `./lab down`.
+
+---
+
+## 10. Parte 2: entrenamiento de modelos
+
+Plan completo y decisiones en [`docs/PLAN_PARTE2.md`](docs/PLAN_PARTE2.md).
+En resumen: un modelo binario por vista (D1–D4), elegido entre 8 candidatos
+con validación **por sesión**, y probado contra trampas antes de evaluarlo una
+sola vez en el lote de prueba.
+
+### 10.1 El contenedor de entrenamiento (`trainer`)
+
+El entrenamiento corre en un contenedor aparte, `trainer`, con **Python 3.8 y
+scikit-learn 0.24**: las mismas versiones que tendrá el controlador. Así, el
+modelo que se guarde aquí carga sin conversiones en el defensor (Parte 3).
+Las versiones están fijadas en `docker/requirements-ml.txt`.
+
+`trainer` no arranca con `./lab up` (pertenece al perfil `train`) y **no
+necesita la red levantada**: solo lee `datos/datasets/`.
+
+```bash
+./lab jupyter
+```
+Construye la imagen la primera vez (unos minutos) y levanta JupyterLab. Imprime
+la dirección con el token, por ejemplo `http://127.0.0.1:8888/lab?token=…`.
+Abre esa dirección en el navegador de la VM. El token se crea solo la primera
+vez y se guarda en `.env`, que no entra en git. Sin token, JupyterLab rechaza
+la conexión.
+
+```bash
+./lab jupyter-down
+```
+Apaga JupyterLab. Los notebooks guardados quedan en `notebooks/`.
+
+```bash
+./lab trainer <comando>
+```
+Corre un comando suelto dentro del contenedor de entrenamiento, sin abrir
+Jupyter. Por ejemplo:
+```bash
+./lab trainer pgucc pliegues
+./lab trainer python3 -c "import sklearn; print(sklearn.__version__)"   # 0.24.0
+```
+
+`./lab test-docker` ahora también corre las pruebas dentro de `trainer`. Ahí se
+ejecutan además las pruebas que necesitan pandas: en el anfitrión salen como
+`skipped`.
+
+### 10.2 Configuración: `config/modelado.yaml`
+
+Fija el protocolo de evaluación: el dataset (`dataset-v1`), qué lote es de
+entrenamiento y cuál de prueba, la semilla, el número de pliegues externos (5)
+e internos (3) y el tope de falsas alarmas (1 %). Está separado de
+`config/experimento.yaml` a propósito: si cambiara ese archivo, las sesiones ya
+grabadas dejarían de contar como hechas.
+
+### 10.3 Pliegues por sesión
+
+```bash
+./lab trainer pgucc pliegues                      # las 4 vistas
+./lab trainer pgucc pliegues --vista D3 --internos   # D3, con los pliegues internos
+./lab trainer pgucc pliegues --vista D1 --detalle    # qué sesiones caen en cada pliegue
+```
+Muestra cómo se reparten las 28 sesiones de entrenamiento de cada vista en los
+5 pliegues que se usarán para comparar modelos. Garantiza tres cosas:
+
+1. **Una sesión entera cae en un solo pliegue.** Si filas de la misma sesión
+   quedaran a los dos lados, el modelo "reconocería" la sesión y los resultados
+   saldrían inflados.
+2. **Cada pliegue tiene sesiones con ataque, repartidas parejo.** Por ejemplo,
+   en D3 las 9 sesiones con ataque quedan 1-2-2-2-2. Así ningún pliegue queda
+   sin nada que detectar.
+3. **Es reproducible.** La misma semilla da los mismos pliegues en cualquier
+   máquina y versión de Python.
+
+Con `--internos` también muestra los pliegues internos de cada pliegue externo.
+Se usan para ajustar los hiperparámetros solo con sesiones de entrenamiento, sin
+mirar nunca la sesión con la que se evalúa (validación anidada).
+
+### 10.4 Notebook de exploración
+
+`notebooks/01_datos_y_pliegues.ipynb` (abrir con `./lab jupyter`) muestra:
+- tamaño y desbalance de cada vista (D1 2,9 % de positivos … D3 1,3 %);
+- cuántos positivos aporta cada sesión;
+- la mediana de las 7 features en ventanas normales y de ataque;
+- la tabla de pliegues.
+
+No tiene lógica propia: llama a `pgucc`. También se puede ejecutar sin abrir el
+navegador:
+```bash
+./lab trainer jupyter nbconvert --to notebook --execute --output /tmp/salida.ipynb \
+      notebooks/01_datos_y_pliegues.ipynb
+```
+
+### Recorrido de prueba de la Parte 2 (se amplía con cada incremento)
+
+1. `./lab test-docker`: tres suites en `OK`, la del trainer sin `skipped`.
+2. `./lab trainer pgucc pliegues`: cada pliegue de cada vista con al menos una
+   sesión con positivos.
+3. `./lab jupyter`, abrir la dirección y ejecutar `01_datos_y_pliegues` (menú
+   *Run → Run All Cells*). Después, `./lab jupyter-down`.

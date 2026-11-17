@@ -1,0 +1,8 @@
+# Contenedor trainer (Parte 2): lo de requirements-ml.txt + análisis y Jupyter.
+# Todo fijado a versiones compatibles con numpy 1.19.5 y Python 3.8.
+-r requirements-ml.txt
+pandas==1.1.5
+matplotlib==3.3.3
+pyyaml==5.4.1
+jupyterlab==4.2.0
+ipykernel==6.29.4
