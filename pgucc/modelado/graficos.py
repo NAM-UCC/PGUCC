@@ -103,7 +103,8 @@ def comparacion(res):
     for v, ax in ejes.items():
         doc = res.anidado(v)
         g = res.ganador(v)
-        orden = doc["seleccion"]["orden"][::-1]
+        orden = sorted(doc["modelos"], key=lambda m: (doc["modelos"][m]["peor_pliegue"],
+                                                       -doc["modelos"][m]["fp_victima"]))
         for i, m in enumerate(orden):
             r = doc["modelos"][m]
             c = _color(m, g)

@@ -16,3 +16,16 @@ D1:
     contra 146). El bootstrap por sesión ya los daba por equivalentes en PR-AUC
     (diferencia DT − HGB −0,053 [−0,144, +0,001]). Decidido antes de tocar el
     lote de prueba.
+
+D4:
+  modelo: LSTM
+  regla_elegia: KNN
+  fecha: "2026-11-17"
+  motivo: >-
+    El experimento LSTM (2.7), con los mismos pliegues, umbral y métricas,
+    quedó 1.º en D4: peor pliegue 0,999 contra 0,927 de KNN, con menos
+    episodios de falsa alarma (0,56/h contra 1,71/h). El bootstrap por sesión
+    confirma la diferencia (+0,029 [+0,012, +0,072]) y con etiquetas desplazadas
+    cae a 0,034. Un SYN lento se distingue por persistir en el tiempo, y eso lo
+    ve una secuencia de 16 s. Decidido con validación; el lote de prueba de D4
+    ya se había usado una vez con KNN (queda en el historial).

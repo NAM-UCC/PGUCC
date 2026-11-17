@@ -396,12 +396,13 @@ def _robustez(args):
         oof = pd.read_csv(os.path.join(base, v + "_oof.csv.gz"))
         sel = doc["seleccion"]
         t0 = time.time()
-        res = robustez.robustez(oof, sel["orden"], sel["ganador"], n=args.n, semilla=pr.semilla)
+        orden = sel["orden"] + (["LSTM"] if "LSTM" in doc["modelos"] else [])
+        res = robustez.robustez(oof, orden, sel["ganador"], n=args.n, semilla=pr.semilla)
         print("== {}: ganador {} | {} re-muestreos de {} sesiones ({} con ataque) | {:.0f} s".format(
             v, sel["ganador"], res["n_bootstrap"], res["sesiones"], res["sesiones_con_positivos"],
             time.time() - t0), flush=True)
-        print(robustez.texto(res, sel["orden"]))
-        empatados = [m for m in sel["orden"] if m != sel["ganador"] and
+        print(robustez.texto(res, orden))
+        empatados = [m for m in orden if m != sel["ganador"] and
                      res["modelos"][m]["dif_ganador"]["bajo"] <= 0]
         print("   indistinguibles del ganador en PR-AUC (IC de la diferencia cruza 0): {}".format(
             ", ".join(empatados) or "ninguno"), flush=True)
@@ -502,7 +503,12 @@ def _finalizar(args):
         extra = {"ganador_regla": regla, "decision": decisiones.get(v),
                  "validacion_anidada": {k: doc["modelos"][m][k] for k in
                                         ("pr_auc", "peor_pliegue", "en_umbral", "fp_victima")}}
-        for sigla, destino in ((m, v), ("BASE", v + "_BASE")):
+        pares = [(m, v), ("BASE", v + "_BASE")]
+        if m == "LSTM":
+            print("{}: el modelo elegido es la LSTM; se finaliza en su contenedor con "
+                  "`./lab lstm pgucc lstm --vista {} --finalizar`".format(v, v))
+            pares = pares[1:]
+        for sigla, destino in pares:
             params = doc["modelos"][sigla].get("params_finales") or {}
             mod, meta = artefactos.finalizar(df, v, sigla, params, pr, ruta_csv,
                                              os.path.join(_carpeta_final(pr), destino),
@@ -631,6 +637,7 @@ def _lstm(args):
         oof = pd.read_csv(os.path.join(base, v + "_oof.csv.gz"))
         oof["LSTM"] = p
         t = errores.unir(oof, df)
+        doc["modelos"].pop("LSTM", None)
         umbrales = {s: m["umbral"] for s, m in doc["modelos"].items()}
         umbrales["LSTM"] = r["umbral"]
         ev = errores.resumen_modelos(t, umbrales)
@@ -659,8 +666,72 @@ def _lstm(args):
         pd.DataFrame({"session_id": df["session_id"], "t_rel": df["t_rel"], "label": df["label"],
                       "LSTM": p}).to_csv(os.path.join(destino, v + "_oof.csv.gz"), index=False,
                                          compression="gzip")
+        # Candidato más en los resultados del modo anidado (mismos pliegues): así
+        # robustez, errores, gráficos y la decisión declarada la ven. La regla
+        # (doc["seleccion"]) no se toca: se calculó solo con los de sklearn.
+        doc["modelos"]["LSTM"] = dict(r, experimento=True, t_predecir_ms_por_1000=0.0)
+        with open(os.path.join(base, v + ".json"), "w") as f:
+            json.dump(doc, f, indent=1, ensure_ascii=False, default=float)
+        oof.drop(columns=["LSTM"]).assign(LSTM=p).to_csv(os.path.join(base, v + "_oof.csv.gz"),
+                                                         index=False, compression="gzip")
+        if args.finalizar:
+            if elegido == "LSTM":
+                _finalizar_lstm(df, v, r, args.ventanas, config, pr)
+            else:
+                print("   --finalizar: en {} el modelo elegido es {}, no la LSTM; no se toca final/{}".format(
+                    v, elegido, v))
     print("guardado en " + destino)
     return 0
+
+
+def _finalizar_lstm(df, v, r, n, config, pr):
+    """Entrena la LSTM con todo el lote de entrenamiento y la exporta para numpy."""
+    import json
+    import os
+    import platform
+    import time
+
+    import numpy as np
+    import torch
+
+    from pgucc.lstm import numpy_red, red as R, secuencias
+    from pgucc.modelado import artefactos, datos
+    from pgucc.nucleo import features
+    t0 = time.time()
+    S = secuencias.construir(df, n)
+    _, y, _ = datos.X_y_grupos(df)
+    esc = secuencias.Escalador().ajustar(S)
+    modelo = R.entrenar(esc.transformar(S), y, pr.semilla, config)
+    m = numpy_red.desde_torch(modelo, esc)
+    rng = np.random.RandomState(pr.semilla)
+    idx = np.sort(np.r_[rng.choice(np.flatnonzero(y == 1), 20, replace=False),
+                        rng.choice(np.flatnonzero(y == 0), 20, replace=False)])
+    destino = os.path.join(_carpeta_final(pr), v)
+    os.makedirs(destino, exist_ok=True)
+    m.guardar(os.path.join(destino, "pesos.npz"))
+    ruta_csv = datos.ruta_vista(composicion.carpeta_dataset(pr.dataset), v)
+    meta = {
+        "vista": v, "modelo": "LSTM", "tipo": "lstm_numpy", "nombre": "LSTM ({} ventanas)".format(n),
+        "params": config, "params_texto": "oculta={oculta}, épocas={epocas}, lote={lote}, lr={lr}".format(**config),
+        "ventanas": n, "umbral": r["umbral"], "regla": "alarma si puntaje >= umbral",
+        "puntaje": "σ(LSTM sobre las últimas {} ventanas del puerto)".format(n),
+        "features": list(features.FEATURES) + ["presente"],
+        "entrenado_con": {"lote": pr.lote_entrenamiento, "filas": int(len(y)), "positivos": int(y.sum()),
+                          "sesiones": int(df["session_id"].nunique())},
+        "dataset": pr.dataset, "vista_csv_sha256": artefactos.sha256_archivo(ruta_csv),
+        "protocolo_sha256": pr.sha256, "semilla": pr.semilla, "tope_fpr": pr.tope_fpr,
+        "validacion_con_params_finales": r["en_umbral"],
+        "versiones": {"python": platform.python_version(), "torch": torch.__version__,
+                      "numpy": np.__version__, "sklearn": "no se usa"},
+        "creado": time.strftime("%Y-%m-%d %H:%M:%S"), "t_entrenar_s": round(time.time() - t0, 1),
+        "control": {"X": S[idx].tolist(), "puntaje": [float(x) for x in m.puntaje(S[idx])]},
+        "decision": composicion.decisiones().get(v),
+    }
+    with open(os.path.join(destino, "modelo.json"), "w") as f:
+        json.dump(meta, f, indent=1, ensure_ascii=False)
+    dif = float(np.max(np.abs(m.puntaje(S[idx]) - R.puntaje(modelo, esc.transformar(S[idx])))))
+    print("   LSTM final de {} exportada a numpy en {} (umbral {:.4f}; numpy vs PyTorch: {:.1e})".format(
+        v, destino, r["umbral"], dif), flush=True)
 
 
 def _graficos(args):
@@ -847,6 +918,8 @@ def parser():
     ls.add_argument("--vista", action="append")
     ls.add_argument("--ventanas", type=int, default=8, help="largo de la secuencia (ventanas de 2 s)")
     ls.add_argument("--epocas", type=int, default=12)
+    ls.add_argument("--finalizar", action="store_true",
+                    help="además, entrenar con todo y exportar a numpy en final/<vista>/")
     ls.add_argument("--protocolo")
     ls.set_defaults(func=_lstm)
 

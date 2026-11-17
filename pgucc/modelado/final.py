@@ -16,7 +16,7 @@ todo el lote de entrenamiento y con su propio umbral):
 import numpy as np
 from sklearn.metrics import average_precision_score
 
-from pgucc.modelado import catalogo, datos
+from pgucc.modelado import datos
 from pgucc.nucleo import estadistica as E
 from pgucc.nucleo import eventos as EV
 from pgucc.nucleo import umbral as U
@@ -47,9 +47,10 @@ def medir(df, puntajes, umbral):
 
 
 def evaluar_final(df, modelo, meta, base, meta_base, n_boot=2000, semilla=0):
-    X, y, _ = datos.X_y_grupos(df)
-    p = catalogo.puntaje(modelo, X)
-    pb = catalogo.puntaje(base, X)
+    from pgucc.modelado import artefactos
+    _, y, _ = datos.X_y_grupos(df)
+    p = artefactos.puntuar(modelo, meta, artefactos.entrada(df, meta))
+    pb = artefactos.puntuar(base, meta_base, artefactos.entrada(df, meta_base))
     r = medir(df, p, meta["umbral"])
     rb = medir(df, pb, meta_base["umbral"])
 
@@ -75,4 +76,5 @@ def evaluar_final(df, modelo, meta, base, meta_base, n_boot=2000, semilla=0):
         "resultado": r, "linea_base": dict(rb, modelo="BASE", detalle=meta_base.get("detalle")),
         "dif_con_base": dict(E.intervalo(dif), prob_gana_modelo=sum(d > 0 for d in dif) / len(dif)),
         "validacion": {"recall": val["recall"], "precision": val["precision"], "fpr": val["fpr"]},
+        "tipo": meta.get("tipo", "sklearn"),
     }

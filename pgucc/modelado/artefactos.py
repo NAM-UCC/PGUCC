@@ -105,9 +105,14 @@ def finalizar(df, vista, sigla, params, protocolo, ruta_csv, destino, extra=None
 
 
 def cargar(carpeta):
-    """(modelo, meta). Avisa si la versión de scikit-learn no es la del entrenamiento."""
+    """(modelo, meta). Avisa si la versión de scikit-learn no es la del entrenamiento.
+    Si el modelo es la LSTM exportada (tipo lstm_numpy), devuelve un LSTMNumpy:
+    solo necesita numpy."""
     with open(os.path.join(carpeta, "modelo.json")) as f:
         meta = json.load(f)
+    if meta.get("tipo") == "lstm_numpy":
+        from pgucc.lstm.numpy_red import LSTMNumpy
+        return LSTMNumpy.desde_archivo(os.path.join(carpeta, "pesos.npz")), meta
     if meta["versiones"]["sklearn"] != sklearn.__version__:
         raise RuntimeError("el modelo se entrenó con scikit-learn {} y aquí hay {}".format(
             meta["versiones"]["sklearn"], sklearn.__version__))
@@ -120,6 +125,24 @@ def verificar(carpeta, tolerancia=1e-9):
     modelo, meta = cargar(carpeta)
     X = np.asarray(meta["control"]["X"], dtype=float)
     esperado = np.asarray(meta["control"]["puntaje"])
-    obtenido = catalogo.puntaje(modelo, X)
+    obtenido = puntuar(modelo, meta, X)
     dif = float(np.max(np.abs(obtenido - esperado)))
+    if meta.get("tipo") == "lstm_numpy":
+        tolerancia = max(tolerancia, 1e-5)     # float32 en PyTorch contra float64 en numpy
     return dif <= tolerancia, dif, meta
+
+
+def puntuar(modelo, meta, X):
+    """Puntaje de un modelo final: X son las 7 features (filas) o, para la LSTM,
+    las secuencias crudas de pgucc.lstm.secuencias.construir."""
+    if meta.get("tipo") == "lstm_numpy":
+        return modelo.puntaje(X)
+    return catalogo.puntaje(modelo, X)
+
+
+def entrada(df, meta):
+    """Lo que hay que darle a puntuar() para las filas de `df`."""
+    if meta.get("tipo") == "lstm_numpy":
+        from pgucc.lstm import secuencias
+        return secuencias.construir(df, meta["ventanas"])
+    return df[list(meta["features"])].to_numpy(dtype=float)
