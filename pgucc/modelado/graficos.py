@@ -75,6 +75,12 @@ class Resultados:
     def errores(self, v):
         return _leer(os.path.join(self.c, "anidado", "errores", v + ".json"))
 
+    def final(self, v):
+        return _leer(os.path.join(self.c, "final", v + "_prueba.json"))
+
+    def tiene_final(self):
+        return all(os.path.exists(os.path.join(self.c, "final", v + "_prueba.json")) for v in VISTAS)
+
     def ganador(self, v):
         """El modelo elegido: el de la regla, salvo decisión declarada."""
         from pgucc.nucleo import protocolo
@@ -387,6 +393,47 @@ def errores_ganador(res):
     return fig
 
 
+def validacion_vs_prueba(res):
+    """Lo que prometía la validación (hueco) contra lo que dio el lote de prueba
+    (lleno), para PR-AUC, recall y precisión en el umbral. En la PR-AUC de
+    prueba, la barra es el intervalo al 95 % y el punto naranja la línea base."""
+    fig, ejes = plt.subplots(1, 3, figsize=(12, 3.6), sharey=True)
+    vistas = VISTAS[::-1]
+    for ax, (clave, titulo) in zip(ejes, (("pr_auc", "PR-AUC"), ("recall", "recall en el umbral"),
+                                          ("precision", "precisión en el umbral"))):
+        for i, v in enumerate(vistas):
+            f = res.final(v)
+            val = f["validacion"]
+            if clave == "pr_auc":
+                vv = res.anidado(v)["modelos"][f["modelo"]]["pr_auc"]
+                pp = f["resultado"]["pr_auc"]
+                ic = f["resultado"]["ic95"]
+                ax.plot([ic["bajo"], ic["alto"]], [i, i], color=GANADOR, lw=2, solid_capstyle="round")
+                ax.plot(f["linea_base"]["pr_auc"], i, "o", color=BASE, ms=7, mec=FONDO, mew=1.5)
+            else:
+                vv = val[clave]
+                pp = f["resultado"]["en_umbral"][clave]
+            ax.plot(vv, i, "o", color=FONDO, ms=9, mec=TINTA_2, mew=2, zorder=3)
+            ax.plot(pp, i, "o", color=GANADOR, ms=8, mec=FONDO, mew=1.5, zorder=4)
+            ax.text(1.03, i, "{:.2f}".format(pp), va="center", fontsize=8, color=TINTA)
+        ax.set_xlim(0, 1.12)
+        ax.set_xticks([0, 0.25, 0.5, 0.75, 1.0])
+        ax.set_title(titulo, loc="left")
+        ax.grid(axis="y", visible=False)
+    ejes[0].set_yticks(range(len(vistas)))
+    ejes[0].set_yticklabels(["{} · {}".format(v, res.final(v)["modelo"]) for v in vistas])
+    fig.legend(handles=[
+        plt.Line2D([], [], marker="o", ls="", color=FONDO, ms=8, mec=TINTA_2, mew=2, label="validación (entrenamiento)"),
+        plt.Line2D([], [], marker="o", ls="", color=GANADOR, ms=8, mec=FONDO, label="lote de prueba"),
+        plt.Line2D([], [], color=GANADOR, lw=2, label="IC 95 % en prueba"),
+        plt.Line2D([], [], marker="o", ls="", color=BASE, ms=7, mec=FONDO, label="línea base en prueba")],
+        loc="upper center", ncol=4, bbox_to_anchor=(0.5, 1.02))
+    fig.suptitle("Evaluación final en el lote de prueba (10 sesiones que nunca se usaron para elegir)",
+                 y=1.1, fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
 def exportar_todo(res, carpeta_dataset, destino, tope_fpr=0.01):
     """Guarda todos los gráficos como PNG (150 ppp) en `destino`. Devuelve las rutas."""
     os.makedirs(destino, exist_ok=True)
@@ -401,6 +448,8 @@ def exportar_todo(res, carpeta_dataset, destino, tope_fpr=0.01):
     if os.path.isdir(os.path.join(res.c, "anidado", "errores")):
         figuras["07_deteccion_por_ataque"] = lambda: eventos(res)
         figuras["08_errores_ganadores"] = lambda: errores_ganador(res)
+    if res.tiene_final():
+        figuras["09_validacion_vs_prueba"] = lambda: validacion_vs_prueba(res)
     rutas = []
     for nombre, f in figuras.items():
         fig = f()

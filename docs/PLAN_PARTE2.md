@@ -1,7 +1,7 @@
 # Parte 2: entrenamiento, validación y elección de los modelos
 
 > Estado: **aprobado** (2026-11-17), en construcción. Las decisiones de la sección 1
-> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2, 2.3, 2.4, 2.5.
+> las tomó el usuario el 2026-11-17. Hecho: 2.1–2.6. Falta 2.7 (LSTM).
 
 ## 0. Qué entrega la Parte 2
 
@@ -223,6 +223,39 @@ algún día la regla deja de elegir DT en D1, el sistema avisa en lugar de
 aplicar la decisión a ciegas. Se decidió antes de tocar el lote de prueba.
 
 **Modelos que van a la evaluación final:** D1 HGB, D2 MLP, D3 LR, D4 KNN.
+
+## 4.5 Resultado del 2.6: evaluación final en el lote de prueba (2026-11-17)
+
+Hecha una sola vez (commit del código: 74d582e). Los modelos cargan y predicen
+igual en el controller (Python 3.8.15, scikit-learn 0.24.0).
+
+| Vista | Modelo | PR-AUC [IC 95 %] | Línea base | Recall / precisión (validación) | FPR | Ataques | FA episodios/h | FP víctima |
+|---|---|---|---|---|---|---|---|---|
+| D1 | HGB | 0,992 [0,968–1,000] | 0,464 | 1,000 / 0,983 (0,988 / 0,928) | 0,08 % | 30/30 | 0,34 | 12 |
+| D2 | MLP | 0,999 [0,998–1,000] | 0,419 | 1,000 / 0,988 (1,000 / 0,952) | 0,03 % | 15/15 | 0,11 | 4 |
+| D3 | LR | 1,000 [1,000–1,000] | 0,062 | **0,533** / 1,000 (1,000 / 1,000) | 0 % | 3/3 (uno a los 24 s) | 0 | 0 |
+| D4 | KNN | 0,961 [0,869–1,000] | 0,127 | 0,919 / 0,935 (1,000 / 0,940) | 0,14 % | 13/13 | 2,48 | 0 |
+
+- Todos los modelos le ganan a la línea base con intervalos de la diferencia
+  lejos del 0, y **detectan todos los ataques de prueba (61/61)**.
+- **D3, recall 0,533:** la sesión prueba-001 ataca a 371 pps, más lento que
+  cualquier sesión de D3 del entrenamiento (mín. 618). La LR la puntúa
+  0,83–0,86, muy por encima de toda ventana normal (máx. 0,54), pero el umbral
+  quedó en 0,888, el borde inferior de los ataques vistos. La regla del umbral
+  (2.2: máximo recall y, a igualdad, el más alto) **no deja margen** hacia
+  ataques más suaves. No se corrige aquí porque sería ajustar con el lote de
+  prueba.
+- D3 tiene solo 3 sesiones con ataque en prueba: su evidencia es la más débil
+  (decisión del usuario: se reporta con intervalo, sin lote extra).
+
+**Requisitos que pasan a la Parte 3 (defensor):**
+1. No bloquear a la víctima (§4.1).
+2. **Umbral con margen:** elegirlo dentro del hueco entre la ventana normal más
+   alta y el ataque más bajo (por ejemplo, en el punto medio), no en el borde.
+   Se valida con datos nuevos de la Parte 3, no con este lote de prueba.
+3. **Tasas fuera de rango:** los ataques más lentos que los del entrenamiento
+   son el punto débil (árboles en D3 de validación, umbral de la LR en prueba).
+   Conviene que el generador de la Parte 3 incluya tasas más bajas.
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 

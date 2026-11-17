@@ -550,11 +550,63 @@ Por vista, muestra:
 
 Resultados en `datos/modelos/dataset-v1/anidado/errores/<vista>.json`.
 
+### 10.12 Modelos finales y evaluación en el lote de prueba
+
+**1. Reentrenar y guardar** el modelo elegido de cada vista con las 28 sesiones:
+```bash
+./lab trainer pgucc finalizar
+```
+Por vista toma el modelo elegido (la regla o la decisión declarada) con sus
+hiperparámetros finales. Recalcula el umbral con validación por sesión usando
+**esos** hiperparámetros, lo entrena con todo el lote de entrenamiento y lo
+guarda en `datos/modelos/dataset-v1/final/<vista>/`:
+- `modelo.joblib`: el modelo de scikit-learn 0.24;
+- `modelo.json`: modelo, hiperparámetros, **umbral**, las 7 features **en
+  orden**, versiones, sha256 del CSV con que se entrenó y una muestra de
+  control (40 filas con su puntaje esperado).
+
+También guarda la línea base de cada vista (`<vista>_BASE/`), para comparar.
+
+**2. Verificar que cargan y predicen igual:**
+```bash
+./lab trainer pgucc verificar-modelo     # en el trainer
+./lab verificar-controlador              # en el controller (Python 3.8, Alpine)
+```
+Carga cada modelo y compara sus puntajes sobre la muestra de control con los
+guardados. Debe decir `carga OK … IGUAL` en las 8 carpetas. `verificar-controlador`
+lo hace en un contenedor desechable del controller, con scikit-learn 0.24.0
+instalado desde Alpine. La imagen no se modifica: la instalación definitiva
+llega en la Parte 3.
+
+**3. Evaluación final, una sola vez:**
+```bash
+./lab trainer pgucc evaluar-final
+```
+Evalúa cada modelo final sobre el lote de **prueba**: 10 sesiones grabadas con
+otra semilla que nunca se usaron para elegir. Muestra la PR-AUC con intervalo
+por bootstrap de las sesiones de prueba, la línea base y la diferencia, recall,
+precisión y FPR en el umbral (junto a lo que prometía la validación), ataques
+detectados, falsas alarmas por hora y sobre la víctima, y los ataques no
+detectados.
+
+Se guarda en `final/<vista>_prueba.json`. **Si se vuelve a correr, se niega**:
+la evaluación final se hace una vez. Para repetirla (por ejemplo, tras corregir
+un error de código) hay que escribir el motivo, que queda registrado junto con
+el resultado anterior:
+```bash
+./lab trainer pgucc evaluar-final --vista D1 --repetir "corregido el cálculo de X"
+```
+
+**4. Informe HTML** con todas las tablas y gráficos:
+```bash
+./lab informe          # → datos/modelos/dataset-v1/informe.html (se abre con el navegador)
+```
+
 ### 10.10 Gráficos de resultados
 
 **En Jupyter:** `./lab jupyter`, abrir `notebooks/02_resultados.ipynb` y
 *Run → Run All Cells*. Solo lee los resultados de `entrenar`, `autenticidad`
-y `robustez`, así que tarda segundos. Muestra la tabla de ganadores y ocho
+y `robustez`, así que tarda segundos. Muestra la tabla de modelos elegidos y nueve
 gráficos, cada uno con su explicación:
 
 1. **Comparación de modelos**: PR-AUC global y del peor pliegue por modelo.
@@ -570,6 +622,8 @@ gráficos, cada uno con su explicación:
    por hora (requiere `pgucc errores`).
 8. **Errores de los ganadores**: detección por tipo de ataque y sobre quién
    caen las falsas alarmas.
+9. **Validación contra prueba**: lo que prometía la validación frente a lo que
+   dio el lote de prueba (requiere `pgucc evaluar-final`).
 
 Colores: azul = ganador, naranja = línea base, gris = otros modelos.
 
@@ -611,5 +665,9 @@ del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
    ganador le gana a la línea base con un intervalo que no cruza el 0.
 8. `./lab trainer pgucc errores`: por vista, ataques detectados, falsas
    alarmas por hora y por rol. Ninguna falsa alarma sobre tráfico legítimo.
-9. `./lab trainer pgucc graficos`: ocho PNG en `datos/modelos/dataset-v1/graficos/`.
-   En Jupyter, `02_resultados` se ejecuta completo sin errores.
+9. `./lab trainer pgucc finalizar` y luego `./lab verificar-controlador`: las 8
+   carpetas dicen `IGUAL`.
+10. `./lab trainer pgucc evaluar-final`: si ya se corrió, se niega a repetir
+    (eso también es la prueba). Los resultados están en `final/<vista>_prueba.json`.
+11. `./lab trainer pgucc graficos` (nueve PNG) y `./lab informe` (HTML).
+    En Jupyter, `02_resultados` se ejecuta completo sin errores.

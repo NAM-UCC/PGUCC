@@ -11,6 +11,7 @@
 #   jupyter-down  apaga JupyterLab
 #   trainer CMD   corre CMD en el contenedor de entrenamiento (p. ej. pgucc pliegues)
 #   verificar-controlador  carga los modelos finales en un controller desechable con sklearn 0.24
+#   informe       ejecuta notebooks/02_resultados y lo guarda como HTML en datos/modelos/<dataset>/
 set -euo pipefail
 cd "$(dirname "$0")"
 C="docker compose"
@@ -39,10 +40,13 @@ case "${1:-}" in
                echo "JupyterLab: http://127.0.0.1:8888/lab?token=$t" ;;
   jupyter-down) $TRAIN stop trainer && $TRAIN rm -f trainer ;;
   trainer)     shift; $TRAIN run --rm --no-deps trainer "$@" ;;
+  informe)     ds=$(sed -n 's/^dataset: *\([^ #]*\).*/\1/p' config/modelado.yaml)
+               $TRAIN run --rm --no-deps trainer jupyter nbconvert --to html --execute \
+                 notebooks/02_resultados.ipynb --output-dir "datos/modelos/$ds" --output informe ;;
   verificar-controlador)   # mismas versiones que docker/requirements-ml.txt (paquetes de Alpine 3.13)
                $C run --rm --no-deps --user root -w /opt/pgucc --entrypoint sh controller -c \
                  'apk add --no-cache -q py3-numpy=1.19.5-r0 py3-scipy=1.5.2-r0 \
                     py3-scikit-learn=0.24.0-r0 py3-joblib=1.0.0-r0 >/dev/null &&
                   python3 -m pgucc verificar-modelo' ;;
-  *)           sed -n '2,14p' "$0"; exit 1 ;;
+  *)           sed -n '2,15p' "$0"; exit 1 ;;
 esac
