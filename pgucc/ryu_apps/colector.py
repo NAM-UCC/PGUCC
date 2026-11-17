@@ -22,7 +22,7 @@ import os
 import time
 
 from ryu.base import app_manager
-from ryu.controller import ofp_event
+from ryu.controller import event, ofp_event
 from ryu.controller.handler import DEAD_DISPATCHER, MAIN_DISPATCHER, set_ev_cls
 from ryu.lib import hub
 from ryu.ofproto import ofproto_v1_3
@@ -31,8 +31,19 @@ from pgucc.adaptadores import yaml_archivo
 from pgucc.nucleo import captura as C
 
 
+class EventoMuestras(event.EventBase):
+    """Una respuesta de port stats de un leaf, ya convertida en las MISMAS
+    líneas que se graban en port_stats.jsonl (mismo ts). La escucha el defensor
+    (Parte 3), así lo que decide en vivo es reproducible desde lo grabado."""
+
+    def __init__(self, dpid, lineas, senal):
+        super().__init__()
+        self.dpid, self.lineas, self.senal = dpid, lineas, senal
+
+
 class Colector(app_manager.RyuApp):
     OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
+    _EVENTS = [EventoMuestras]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -74,9 +85,8 @@ class Colector(app_manager.RyuApp):
     def _respuesta(self, ev):
         ts = time.time()
         self._actualizar_senal()
-        if self._archivo is None:
-            return
         dpid = ev.msg.datapath.id
+        lineas = []
         for st in ev.msg.body:
             borde = self.bordes.get((dpid, st.port_no))
             if borde is None:
@@ -85,13 +95,16 @@ class Colector(app_manager.RyuApp):
                  "tx_pkts": st.tx_packets, "tx_bytes": st.tx_bytes,
                  "rx_drop": st.rx_dropped, "tx_drop": st.tx_dropped,
                  "rx_errs": st.rx_errors, "tx_errs": st.tx_errors}
-            linea = C.linea_port_stats(ts, dpid, st.port_no, borde[0], borde[1], c)
+            lineas.append(C.linea_port_stats(ts, dpid, st.port_no, borde[0], borde[1], c))
+        if self._archivo is not None:
             try:
-                self._archivo.write(json.dumps(linea) + "\n")
+                for linea in lineas:
+                    self._archivo.write(json.dumps(linea) + "\n")
             except (OSError, ValueError) as e:
                 self.logger.error("colector: no se pudo escribir: %s", e)
                 self._cerrar()
-                return
+        vigente = self._senal if C.senal_vigente(self._senal, ts) else None
+        self.send_event_to_observers(EventoMuestras(dpid, lineas, vigente))
 
     # --- señal ----------------------------------------------------------------
 

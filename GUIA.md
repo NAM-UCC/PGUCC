@@ -785,6 +785,42 @@ transición que la Parte 2 no veía).
 
 Los servidores protegidos de cada sesión salen de su `plan.json`.
 
+### 11.4 El defensor en vivo (modo observar)
+
+El controlador corre ahora tres apps:
+`ryu-manager pgucc.ryu_apps.reenvio pgucc.ryu_apps.colector pgucc.ryu_apps.defensor`.
+La imagen del controller trae scikit-learn 0.24 (las mismas versiones del
+entrenamiento). Para reconstruirla después de cambiar el Dockerfile: `./lab up`.
+
+- El **colector** publica cada respuesta de port stats como un evento interno
+  con las mismas líneas que graba.
+- El **defensor** escucha esos eventos. Carga los modelos **una vez, al
+  arrancar** (lo dice el log: `./lab logs`, línea "Defensor: listo; modelos …").
+- Solo actúa en las sesiones que lo piden.
+
+```bash
+docker compose exec mininet pgucc sesion --lote entrenamiento --idx 5 --recortar 200 \
+       --defensa observar --guardar-en pruebas-defensa
+```
+- `--defensa observar|bloquear`: activa el defensor en esa sesión. La señal le
+  pasa el modo y los **servidores protegidos** del plan.
+- `--guardar-en LOTE`: guarda la sesión en `datos/lotes/LOTE/` para no mezclarla
+  con los lotes de la Parte 1. Las sesiones con defensa llevan `origen: defensa`
+  y la fusión las rechaza.
+
+En la carpeta de la sesión queda `decisiones.jsonl` con una línea por ventana
+(puntajes y alarmas), cada evento (alerta, bloqueo, protegido) y el costo de
+cada ciclo en ms. En el log del controlador aparecen los bloqueos
+("BLOQUEO h1 D2 … solo observado").
+
+**¿Decidió lo mismo que la reproducción?**
+```bash
+./lab trainer pgucc reproducir datos/lotes/pruebas-defensa/sesiones/<id> --nombre vivo --comparar
+```
+Debe decir `0 solo en vivo, 0 solo en reproducción` y una diferencia de puntaje
+de ~1e-16. Además informa los ms por ciclo, que deben ser mucho menores que
+2000.
+
 ### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
 
 1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:
@@ -797,3 +833,7 @@ Los servidores protegidos de cada sesión salen de su `plan.json`.
    sesiones en unos 30 s. Detecta y bloquea los ataques y no da falsos
    bloqueos. Son sesiones de entrenamiento: esto prueba el mecanismo, no el
    rendimiento.
+4. `./lab up`, luego `./lab logs` (debe aparecer "Defensor: listo; modelos …")
+   y `./lab verificar-controlador` (8 × IGUAL).
+5. Una sesión con `--defensa observar` (11.4) y después `reproducir … --comparar`:
+   todos los eventos iguales y ms por ciclo de un solo dígito de mediana.

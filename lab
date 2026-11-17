@@ -10,7 +10,7 @@
 #   jupyter       JupyterLab de entrenamiento (Parte 2) y su URL con token
 #   jupyter-down  apaga JupyterLab
 #   trainer CMD   corre CMD en el contenedor de entrenamiento (p. ej. pgucc pliegues)
-#   verificar-controlador  carga los modelos finales en un controller desechable con sklearn 0.24
+#   verificar-controlador  carga los modelos finales dentro de la imagen del controller
 #   lstm CMD      corre CMD en el contenedor del experimento LSTM (PyTorch)
 #   informe       ejecuta notebooks/02_resultados y lo guarda como HTML en datos/modelos/<dataset>/
 set -euo pipefail
@@ -45,10 +45,7 @@ case "${1:-}" in
   informe)     ds=$(sed -n 's/^dataset: *\([^ #]*\).*/\1/p' config/modelado.yaml)
                $TRAIN run --rm --no-deps trainer jupyter nbconvert --to html --execute \
                  notebooks/02_resultados.ipynb --output-dir "datos/modelos/$ds" --output informe ;;
-  verificar-controlador)   # mismas versiones que docker/requirements-ml.txt (paquetes de Alpine 3.13)
-               $C run --rm --no-deps --user root -w /opt/pgucc --entrypoint sh controller -c \
-                 'apk add --no-cache -q py3-numpy=1.19.5-r0 py3-scipy=1.5.2-r0 \
-                    py3-scikit-learn=0.24.0-r0 py3-joblib=1.0.0-r0 >/dev/null &&
-                  python3 -m pgucc verificar-modelo' ;;
+  verificar-controlador)   # la imagen del controller ya trae sklearn 0.24 (Parte 3)
+               $C run --rm --no-deps -w /opt/pgucc --entrypoint python3 controller -m pgucc verificar-modelo ;;
   *)           sed -n '2,16p' "$0"; exit 1 ;;
 esac

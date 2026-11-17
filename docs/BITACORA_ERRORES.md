@@ -32,6 +32,8 @@ plan).
 | 15 | 2.7 | 🐛 | `robustez` marcaba como "indistinguibles" a modelos mejores que el ganador | No: hasta entonces todos los rivales eran peores |
 | 16 | 2.x | 🐛 | Errores menores de código y de pruebas | No (lista abajo) |
 | 17 | 3.1 | 🐛 | Umbral con margen: caso borde que creaba una falsa alarma | No: detectado por las pruebas antes de usarse |
+| 18 | 3.3 | 🐛 | Cargar los modelos al empezar la sesión frenaba al colector | No: la sesión de prueba se descartó y se corrigió |
+| 19 | 3.3 | 🔍 | Un hping3 envió solo el 16 % del tiempo | No: la validación rechazó la sesión, como debe |
 
 ---
 
@@ -217,6 +219,30 @@ plan).
 - **Nota:** las detecciones en vivo y por lotes de la LSTM difieren en ~1e-8
   porque el cálculo por lotes guarda las secuencias en float32. No cambia
   ninguna alarma.
+
+### 18. 🐛 Cargar los modelos al empezar la sesión frenaba al colector (3.3) — *error del asistente*
+- **Qué pasó:** en la primera sesión con el defensor en vivo, todos los puertos
+  tuvieron un intervalo de muestreo de **1,24 s** en lugar de 2 s, justo cuando
+  el defensor arrancó (0,76 s después del inicio). La captura quedó
+  `con_problemas`.
+- **Causa:** el defensor importaba sklearn/numpy y cargaba los modelos al
+  empezar cada sesión (~0,7 s). Ryu corre todas las apps en **un solo hilo
+  cooperativo**, así que eso atrasó una respuesta del colector. El registro
+  mostraba "carga 41 ms", pero medía solo la carga y no la importación.
+- **Solución:** importar y cargar los modelos **una vez, al arrancar el
+  controlador** (693 ms). Por sesión solo se crean detectores nuevos. La sesión
+  siguiente salió con captura `ok`.
+- **Lección:** en un controlador de un solo hilo, cualquier trabajo pesado
+  dentro de un evento afecta a todas las apps. Hay que medir el bloqueo
+  completo, no la parte que uno cree que pesa.
+
+### 19. 🔍 Un hping3 envió solo el 16 % del tiempo (3.3)
+- En una sesión de prueba (modo observar, sin bloqueos), uno de los dos
+  atacantes de un icmp_flood envió 62 pps en vez de ~400 y solo el 16 % de los
+  segundos, con el proceso vivo hasta el final. La validación contra el pcap de
+  la Parte 1 lo detectó (`tasa_baja`, `trafico_intermitente`) y **rechazó la
+  sesión**. Es el primer caso en más de 40 sesiones, y no tiene relación con el
+  defensor. `pgucc generar` reintenta las sesiones rechazadas.
 
 ---
 

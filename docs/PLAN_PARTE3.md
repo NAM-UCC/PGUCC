@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1, 3.2. Las decisiones de la
+> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1, 3.2, 3.3. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -137,11 +137,27 @@ Todo con intervalos por bootstrap de sesiones, y el lote de evaluación se mide
   bloqueo mediano 3–4 s en D1–D3 y 7 s en D4 (4 ventanas); 0 falsos bloqueos;
   6 avisos sobre servidores protegidos que no se bloquearon.
 
+## 5.3 Resultado del 3.3 (2026-11-17)
+
+- La imagen del controller trae scikit-learn 0.24. El colector publica
+  `EventoMuestras` y la app `defensor` decide en vivo y escribe
+  `decisiones.jsonl`. `pgucc sesion --defensa … --guardar-en …` y
+  `reproducir --comparar`.
+- **Vivo = reproducción:** en dos sesiones de 200 s, 189/189 y 135/135 eventos
+  iguales, las 1212 ventanas comparadas y diferencia de puntaje ≤ 5,6e-16.
+- **Costo:** 2,4–2,5 ms por ciclo de mediana y 75 ms como máximo, frente a
+  2000 ms disponibles.
+- Corregido: cargar modelos al empezar la sesión atrasaba al colector
+  (bitácora, 18). Ahora se cargan al arrancar (693 ms).
+- En modo observar, la sesión de prueba habría bloqueado a los 4 atacantes
+  (D2 a los 2,8–3,4 s y D4 a los 6,4–7,6 s), con 0 falsos bloqueos y el servidor
+  protegido intacto.
+
 ## 6. Riesgos
 
 | Riesgo | Plan |
 |---|---|
-| La inferencia de 4 modelos sobre 12 puertos tarda más de 2 s en el controller | Se mide en 3.3. KNN (6 MB) es el más lento: unos 17 ms por 1000 ventanas, y aquí son 12 por ciclo |
+| La inferencia de 4 modelos sobre 12 puertos tarda más de 2 s en el controller | **Medido en 3.3:** 2,5 ms de mediana y 75 ms como máximo por ciclo |
 | Bloquear un puerto también corta el tráfico **legítimo** de ese host | Por eso el bloqueo es por protocolo, temporal, y nunca sobre servidores protegidos. Se mide en los falsos bloqueos |
 | Un ataque con IP falsa (D3) no se puede atribuir por IP | Se bloquea por **puerto de entrada**, no por IP de origen |
 | Con el bloqueo puesto, el puerto del atacante sigue recibiendo paquetes (el switch los descarta después de contarlos) | Las features siguen viendo el ataque, así que la reincidencia funciona. La mitigación se mide en la víctima |

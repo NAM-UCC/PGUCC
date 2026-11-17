@@ -17,9 +17,12 @@ services:
     environment:
       - PGUCC_TOPOLOGIA=/opt/pgucc/red/topologia_12.yaml
       - PGUCC_DATOS=/opt/pgucc/datos      # aquí lee la señal y escribe port_stats
+      - PGUCC_PROTOCOLO=/opt/pgucc/config/modelado.yaml     # defensor (Parte 3)
+      - PGUCC_DEFENSA=/opt/pgucc/config/defensa.yaml
       - PYTHONUNBUFFERED=1
     # El entrypoint de la imagen ya antepone `ryu-manager flowmanager/flowmanager.py`.
-    command: ["pgucc.ryu_apps.reenvio", "pgucc.ryu_apps.colector", "--observe-links"]
+    command: ["pgucc.ryu_apps.reenvio", "pgucc.ryu_apps.colector", "pgucc.ryu_apps.defensor",
+              "--observe-links"]
     working_dir: /home/auser          # flowmanager/ vive aquí
     volumes: *codigo
     ports:

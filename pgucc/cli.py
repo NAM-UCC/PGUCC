@@ -88,19 +88,33 @@ def _planear(args):
     return 1 if cruzadas else 0
 
 
-def _correr(lote, p, exp, topo, origen="automatico", captura=True):
+def _protegidos(p):
+    """Servidores protegidos de un plan: los hosts víctima y los que sirven."""
+    return sorted({h for h, r in p.roles.items() if r == "victim"} | {s.host for s in p.servidores})
+
+
+def _correr(lote, p, exp, topo, origen="automatico", captura=True, defensa=None, guardar_en=None):
     """Graba UNA sesión y, si salió completa y con captura, construye el
-    maestro y la valida. Devuelve {session_id, estado, validacion, carpeta}."""
+    maestro y la valida. Devuelve {session_id, estado, validacion, carpeta}.
+    `defensa` = "observar" | "bloquear" (Parte 3): el defensor del controller
+    actúa en la sesión; `guardar_en` = otro nombre de lote para la carpeta."""
     import time
 
     from pgucc.casos import sesion
     sid = sesion.session_id(p, time.time())
-    piezas = composicion.piezas_sesion(lote, sid, usar_captura=captura,
-                                       topo=topo, duracion_s=p.duracion_s)
-    print("sesión {} ({} s, {} eventos, {} ataques) ...".format(
-        sid, p.duracion_s, len(p.eventos), len(p.ataques())), flush=True)
-    r = sesion.ejecutar_sesion(p, topo, meta={"session_id": sid, "origen": origen,
-                                              "experimento_sha256": exp.sha256}, **piezas)
+    d = None
+    meta = {"session_id": sid, "origen": origen, "experimento_sha256": exp.sha256}
+    if defensa:
+        d = {"modo": defensa, "protegidos": _protegidos(p)}
+        meta.update(origen="defensa", defensa_activa=True, defensa_modo=defensa,
+                    protegidos=d["protegidos"])
+    piezas = composicion.piezas_sesion(guardar_en or lote, sid, usar_captura=captura,
+                                       topo=topo, duracion_s=p.duracion_s, defensa=d)
+    print("sesión {} ({} s, {} eventos, {} ataques{}) ...".format(
+        sid, p.duracion_s, len(p.eventos), len(p.ataques()),
+        ", defensa {} (protegidos {})".format(defensa, ", ".join(d["protegidos"])) if d else ""),
+        flush=True)
+    r = sesion.ejecutar_sesion(p, topo, meta=meta, **piezas)
     print("{}: {} (lag máx {} s) -> {}".format(r.session_id, r.estado, r.lag_max_s, r.carpeta))
     out = {"session_id": sid, "estado": r.estado, "validacion": None, "carpeta": r.carpeta}
     if captura:
@@ -124,7 +138,11 @@ def _sesion(args):
     if args.recortar:
         p = plan.recortar(p, args.recortar)
         origen = "recortada"            # la fusión la rechaza
-    r = _correr(args.lote, p, exp, topo, origen, captura=not args.sin_captura)
+    if args.defensa and args.sin_captura:
+        print("--defensa necesita captura (el defensor escucha al colector)")
+        return 2
+    r = _correr(args.lote, p, exp, topo, origen, captura=not args.sin_captura,
+                defensa=args.defensa, guardar_en=args.guardar_en)
     if args.sin_captura:
         return 0 if r["estado"] == sesion.COMPLETA else 1
     return 0 if r["validacion"] == "ok" else 1
@@ -846,6 +864,8 @@ def _reproducir(args):
                                   plan["roles"], ses["fin_ts"])
         ev.update(session_id=ses["session_id"], protegidos_lista=sorted(protegidos), ventanas=len(registro))
         evaluaciones.append(ev)
+        if args.comparar:
+            _comparar_con_vivo(c, eventos, registro)
         a = ev["ataques"]
         print("{:36} ataques {:2} | detectados {:2} | bloqueados {:2} | falsos bloqueos {:2} | protegidos {:2}".format(
             ses["session_id"], len(a), sum(x["detectado"] for x in a), sum(x["bloqueado"] for x in a),
@@ -867,6 +887,31 @@ def _reproducir(args):
         json.dump(r, f, indent=1, ensure_ascii=False)
     print("guardado en " + destino)
     return 0
+
+
+def _comparar_con_vivo(carpeta, eventos, registro):
+    """¿El defensor en vivo decidió lo mismo que la reproducción?"""
+    import os
+    ruta = os.path.join(carpeta, "decisiones.jsonl")
+    if not os.path.exists(ruta):
+        print("   (sin decisiones.jsonl: la sesión no tuvo defensor en vivo)")
+        return
+    vivo = _leer_jsonl(ruta)
+
+    def clave(e):
+        return (e["evento"], e["host"], e["vista"], round(float(e["ts"]), 3))
+    ev_vivo = {clave(e) for e in vivo if e["tipo"] == "evento"}
+    ev_rep = {clave(e) for e in eventos}
+    pv = {(r["host"], round(float(r["ts"]), 3)): r["puntajes"] for r in vivo if r["tipo"] == "ventana"}
+    dif = [max(abs(pv[(r["host"], round(float(r["ts"]), 3))][v] - r["puntajes"][v]) for v in r["puntajes"])
+           for r in registro if (r["host"], round(float(r["ts"]), 3)) in pv]
+    ms = sorted(x["ms"] for x in vivo if x["tipo"] == "ciclo")
+    print("   vivo contra reproducción: eventos {} vivo / {} reproducción, {} iguales, {} solo en vivo, "
+          "{} solo en reproducción | ventanas comparadas {} de {}, dif. máx de puntaje {:.1e} | "
+          "ms por ciclo: mediana {:.1f}, máx {:.1f}".format(
+              len(ev_vivo), len(ev_rep), len(ev_vivo & ev_rep), len(ev_vivo - ev_rep),
+              len(ev_rep - ev_vivo), len(dif), len(registro), max(dif) if dif else float("nan"),
+              ms[len(ms) // 2] if ms else float("nan"), ms[-1] if ms else float("nan")))
 
 
 def _f(x):
@@ -974,6 +1019,10 @@ def parser():
     se.add_argument("--idx", type=int, required=True)
     se.add_argument("--sin-captura", action="store_true", help="sin pcap ni port stats")
     se.add_argument("--recortar", type=int, metavar="S", help="solo los primeros S segundos (prueba)")
+    se.add_argument("--defensa", choices=["observar", "bloquear"],
+                    help="activar el defensor del controller en esta sesión (Parte 3)")
+    se.add_argument("--guardar-en", metavar="LOTE",
+                    help="guardar la sesión en datos/lotes/LOTE (no ensucia el lote del plan)")
     se.add_argument("--config")
     se.add_argument("--topologia")
     se.set_defaults(func=_sesion)
@@ -1074,6 +1123,8 @@ def parser():
     rp.add_argument("--lote", help="todas las sesiones válidas de este lote")
     rp.add_argument("--d4", help="carpeta de final/ para D4 (p. ej. D4_KNN)")
     rp.add_argument("--nombre", required=True, help="carpeta de salida en defensa/reproduccion/")
+    rp.add_argument("--comparar", action="store_true",
+                    help="comparar con lo que decidió el defensor en vivo (decisiones.jsonl)")
     rp.add_argument("--protocolo")
     rp.set_defaults(func=_reproducir)
 

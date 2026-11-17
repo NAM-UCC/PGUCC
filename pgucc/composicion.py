@@ -68,7 +68,8 @@ def carpeta_sesion(lote, sid):
     return os.path.join(DATOS, "lotes", lote, "sesiones", sid)
 
 
-def piezas_sesion(lote, sid, usar_captura=False, red_=None, topo=None, duracion_s=None):
+def piezas_sesion(lote, sid, usar_captura=False, red_=None, topo=None, duracion_s=None,
+                  defensa=None):
     """Todo lo que necesita casos.sesion.ejecutar_sesion, ya armado."""
     from pgucc.adaptadores.lanzador_mininet import LanzadorMininet
     from pgucc.adaptadores.sistema import AlmacenArchivos, RelojSistema
@@ -78,14 +79,14 @@ def piezas_sesion(lote, sid, usar_captura=False, red_=None, topo=None, duracion_
     return {
         "red": r,
         "lanzador": LanzadorMininet(r),
-        "grabador": grabador(carpeta, sid, almacen, topo or topologia(), duracion_s)
+        "grabador": grabador(carpeta, sid, almacen, topo or topologia(), duracion_s, defensa)
         if usar_captura else _grabador_nulo(),
         "almacen": almacen,
         "reloj": RelojSistema(),
     }
 
 
-def grabador(carpeta, sid, almacen, topo, duracion_s):
+def grabador(carpeta, sid, almacen, topo, duracion_s, defensa=None):
     """pcap de los 12 bordes + señal al colector Ryu (port stats)."""
     from pgucc.adaptadores.grabador_compuesto import GrabadorCompuesto
     from pgucc.adaptadores.senal_archivo import SenalColectorArchivo
@@ -95,7 +96,7 @@ def grabador(carpeta, sid, almacen, topo, duracion_s):
     bordes = {k: h.iface for k, h in topo.bordes().items()}
     return GrabadorCompuesto([
         CapturaTcpdump(carpeta, sorted(bordes.values())),
-        SenalColectorArchivo(DATOS, carpeta, sid, bordes, duracion_s),
+        SenalColectorArchivo(DATOS, carpeta, sid, bordes, duracion_s, defensa=defensa),
     ], almacen, sid)
 
 

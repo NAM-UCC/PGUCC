@@ -72,13 +72,20 @@ class DetectorSecuencia:
         return [float(x) for x in self.modelo.puntaje(np.array(S))]
 
 
-def cargar(carpeta_final, defensa, umbrales=None):
+def cargar(carpeta_final, defensa, umbrales=None, cache=None):
     """{vista: detector} según config/defensa.yaml. `umbrales` = el JSON de
     `pgucc umbrales-defensa` ({carpeta: {...}}), necesario si alguna vista usa
-    umbral "margen"."""
+    umbral "margen". `cache` = {carpeta: (modelo, meta)} ya cargados: el
+    defensor carga los modelos UNA vez al arrancar y por sesión solo crea
+    detectores nuevos (cargar en medio de una sesión frena al colector)."""
     dets = {}
     for vista, pol in defensa.vistas.items():
-        modelo, meta = artefactos.cargar(os.path.join(carpeta_final, pol.modelo))
+        if cache is not None and pol.modelo in cache:
+            modelo, meta = cache[pol.modelo]
+        else:
+            modelo, meta = artefactos.cargar(os.path.join(carpeta_final, pol.modelo))
+            if cache is not None:
+                cache[pol.modelo] = (modelo, meta)
         if pol.umbral == "margen":
             if not umbrales or pol.modelo not in umbrales:
                 raise ValueError("{}: falta el umbral con margen de {} (corre `pgucc umbrales-defensa`)"

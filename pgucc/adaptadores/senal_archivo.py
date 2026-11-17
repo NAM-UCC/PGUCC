@@ -26,7 +26,8 @@ ESPERA_ULTIMA_S = 3.0       # una muestra más allá del fin, para la última ve
 
 class SenalColectorArchivo:
     def __init__(self, raiz_datos, carpeta, session_id, bordes, duracion_s,
-                 espera_primera_s=ESPERA_PRIMERA_S, reloj=time.time, dormir=time.sleep):
+                 espera_primera_s=ESPERA_PRIMERA_S, reloj=time.time, dormir=time.sleep,
+                 defensa=None):
         """`bordes` = {(dpid, port): iface}."""
         self.raiz = raiz_datos
         self.carpeta = carpeta
@@ -39,11 +40,13 @@ class SenalColectorArchivo:
         self.ruta_stats = os.path.join(carpeta, C.ARCHIVO_STATS)
         self._inicio = None
         self._resumen = None
+        self.defensa = defensa
 
     def iniciar(self):
         rel = os.path.relpath(os.path.abspath(self.carpeta), os.path.abspath(self.raiz))
         ahora = self._reloj()
-        s = C.senal(self.sid, rel, ahora, ahora + self.duracion_s + MARGEN_EXPIRA_S)
+        s = C.senal(self.sid, rel, ahora, ahora + self.duracion_s + MARGEN_EXPIRA_S,
+                    defensa=self.defensa)
         # El colector corre SIN root (uid de auser = el del usuario) y este
         # proceso es root: se crea el archivo y se cede al dueño de datos/.
         os.makedirs(self.carpeta, exist_ok=True)

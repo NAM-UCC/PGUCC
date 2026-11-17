@@ -207,6 +207,9 @@ def _sesion_json(sid, plan, topo, h, meta, inicio_ts, fin_ts, estado, vig, error
         "hosts": {x.nombre: {"ip": x.ip, "mac": x.mac, "dpid": topo.dpid(x.switch),
                              "port": x.puerto, "iface": x.iface} for x in topo.hosts},
     }
+    for k in ("defensa_modo", "protegidos"):       # Parte 3
+        if k in meta:
+            d[k] = meta[k]
     if error:
         d["error"] = error
     return d

@@ -211,5 +211,17 @@ class TestSenalArchivo(unittest.TestCase):
         self.assertTrue(os.path.exists(ruta))
 
 
+class TestSenalDefensa(unittest.TestCase):
+    def test_lleva_modo_y_protegidos(self):
+        from pgucc.nucleo import captura as C
+        s = C.senal("s1", "lotes/x/sesiones/s1", 10.0, 500.0, defensa={"modo": "observar",
+                                                                       "protegidos": ["h5", "h11"]})
+        self.assertEqual(s["defensa"], {"modo": "observar", "protegidos": ["h11", "h5"]})
+        self.assertTrue(C.senal_vigente(s, 20.0))
+        self.assertNotIn("defensa", C.senal("s1", "x", 10.0, 500.0))
+        with self.assertRaises(ValueError):
+            C.senal("s1", "x", 10.0, 500.0, defensa={"modo": "atacar"})
+
+
 if __name__ == "__main__":
     unittest.main()

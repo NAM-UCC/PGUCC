@@ -23,13 +23,21 @@ CONTADORES = ("rx_pkts", "rx_bytes", "tx_pkts", "tx_bytes",
 
 # --- señal --------------------------------------------------------------------
 
-def senal(session_id: str, carpeta_rel: str, inicio_ts: float, expira_ts: float) -> dict:
+def senal(session_id: str, carpeta_rel: str, inicio_ts: float, expira_ts: float,
+          defensa: Optional[dict] = None) -> dict:
     """`carpeta_rel` es relativa a la raíz de datos: cada contenedor la monta
-    en un lugar distinto y la resuelve contra la suya."""
+    en un lugar distinto y la resuelve contra la suya. `defensa` (Parte 3) =
+    {"modo": "observar"|"bloquear", "protegidos": [hosts]}: si está, el defensor
+    del controller actúa en esta sesión."""
     if carpeta_rel.startswith("/") or ".." in carpeta_rel.split("/"):
         raise ValueError("carpeta_rel debe ser relativa y sin '..': " + carpeta_rel)
-    return {"session_id": session_id, "carpeta": carpeta_rel,
-            "inicio_ts": round(inicio_ts, 3), "expira_ts": round(expira_ts, 3)}
+    d = {"session_id": session_id, "carpeta": carpeta_rel,
+         "inicio_ts": round(inicio_ts, 3), "expira_ts": round(expira_ts, 3)}
+    if defensa is not None:
+        if defensa.get("modo") not in ("observar", "bloquear"):
+            raise ValueError("defensa.modo debe ser observar o bloquear")
+        d["defensa"] = {"modo": defensa["modo"], "protegidos": sorted(defensa.get("protegidos", []))}
+    return d
 
 
 def senal_vigente(d: Optional[dict], ahora: float) -> bool:
