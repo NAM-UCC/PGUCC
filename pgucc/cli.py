@@ -16,6 +16,9 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc robustez [--vista V] [-n N]  intervalos por bootstrap de sesiones + Wilcoxon (trainer)
     pgucc graficos                    PNG de los resultados de la Parte 2 (trainer)
     pgucc errores [--vista V] [--modelo M]  análisis de errores y métricas por evento (trainer)
+    pgucc finalizar [--vista V]       reentrena el modelo elegido con todo el entrenamiento y lo guarda
+    pgucc verificar-modelo [--vista V]   carga cada modelo final y comprueba sus predicciones
+    pgucc evaluar-final [--vista V]   evaluación ÚNICA en el lote de prueba
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -473,6 +476,132 @@ def _errores(args):
     return 0
 
 
+def _carpeta_final(pr):
+    import os
+    return os.path.join(composicion.carpeta_modelos(pr.dataset), "final")
+
+
+def _finalizar(args):
+    import json
+    import os
+
+    from pgucc.modelado import artefactos, datos
+    from pgucc.nucleo import protocolo as PR
+    pr = composicion.protocolo(args.protocolo)
+    decisiones = composicion.decisiones()
+    base = os.path.join(composicion.carpeta_modelos(pr.dataset), "anidado")
+    carpeta_ds = composicion.carpeta_dataset(pr.dataset)
+    for v in args.vista or pr.vistas:
+        with open(os.path.join(base, v + ".json")) as f:
+            doc = json.load(f)
+        regla = doc["seleccion"]["ganador"]
+        m = PR.elegido(v, regla, decisiones)
+        df = datos.cargar_vista(carpeta_ds, v, pr.lote_entrenamiento)
+        ruta_csv = datos.ruta_vista(carpeta_ds, v)
+        extra = {"ganador_regla": regla, "decision": decisiones.get(v),
+                 "validacion_anidada": {k: doc["modelos"][m][k] for k in
+                                        ("pr_auc", "peor_pliegue", "en_umbral", "fp_victima")}}
+        for sigla, destino in ((m, v), ("BASE", v + "_BASE")):
+            params = doc["modelos"][sigla].get("params_finales") or {}
+            mod, meta = artefactos.finalizar(df, v, sigla, params, pr, ruta_csv,
+                                             os.path.join(_carpeta_final(pr), destino),
+                                             extra=extra if sigla == m else None)
+            e = meta["validacion_con_params_finales"]
+            print("{} {:4} {:30} umbral {:.6g} | validación con estos params: recall {:.3f} "
+                  "precisión {:.3f} FPR {:.4f} | {:.1f} s{}".format(
+                      v, sigla, meta["params_texto"], meta["umbral"], e["recall"], e["precision"],
+                      e["fpr"], meta["t_entrenar_s"],
+                      "  ({} por la línea base)".format(mod.descripcion()) if sigla == "BASE" else
+                      ("  (decisión declarada; la regla daba {})".format(regla) if m != regla else "")),
+                  flush=True)
+    print("modelos en " + _carpeta_final(pr))
+    return 0
+
+
+def _verificar_modelo(args):
+    import os
+
+    from pgucc.modelado import artefactos
+    pr = composicion.protocolo(args.protocolo)
+    malos = 0
+    for v in args.vista or pr.vistas:
+        for nombre in (v, v + "_BASE"):
+            carpeta = os.path.join(_carpeta_final(pr), nombre)
+            try:
+                ok, dif, meta = artefactos.verificar(carpeta)
+            except Exception as e:      # noqa: BLE001 (se reporta cualquier fallo de carga)
+                print("{:8} NO CARGA: {}".format(nombre, e))
+                malos += 1
+                continue
+            print("{:8} {:4} carga OK; {} filas de control, diferencia máx {:.2e} -> {}".format(
+                nombre, meta["modelo"], len(meta["control"]["puntaje"]), dif,
+                "IGUAL" if ok else "DISTINTO"))
+            malos += not ok
+    return 1 if malos else 0
+
+
+def _evaluar_final(args):
+    import json
+    import os
+    import time
+
+    from pgucc.modelado import artefactos, datos, final
+    pr = composicion.protocolo(args.protocolo)
+    carpeta_ds = composicion.carpeta_dataset(pr.dataset)
+    for v in args.vista or pr.vistas:
+        ruta = os.path.join(_carpeta_final(pr), v + "_prueba.json")
+        historial = []
+        if os.path.exists(ruta):
+            with open(ruta) as f:
+                previo = json.load(f)
+            if not args.repetir:
+                print("{}: ya se evaluó en el lote de prueba el {} con {}. La evaluación final se "
+                      "hace UNA vez; para repetirla (p. ej. por un error de código) usa "
+                      "--repetir \"motivo\" y quedará registrado.".format(
+                          v, previo["evaluado"], previo["modelo"]))
+                continue
+            historial = previo.get("historial", []) + [{"evaluado": previo["evaluado"],
+                                                       "modelo": previo["modelo"],
+                                                       "pr_auc": previo["resultado"]["pr_auc"]}]
+        modelo, meta = artefactos.cargar(os.path.join(_carpeta_final(pr), v))
+        base, meta_b = artefactos.cargar(os.path.join(_carpeta_final(pr), v + "_BASE"))
+        df = datos.cargar_vista(carpeta_ds, v, pr.lote_prueba)
+        r = final.evaluar_final(df, modelo, meta, base, meta_b, semilla=pr.semilla)
+        r.update(lote=pr.lote_prueba, evaluado=time.strftime("%Y-%m-%d %H:%M:%S"),
+                 historial=historial, repeticion_motivo=args.repetir)
+        with open(ruta, "w") as f:
+            json.dump(r, f, indent=1, ensure_ascii=False, default=str)
+        _imprimir_final(r)
+    return 0
+
+
+def _imprimir_final(r):
+    m, b, val = r["resultado"], r["linea_base"], r["validacion"]
+    e, fa = m["en_umbral"], m["falsas_alarmas"]
+    print("== {} · {} ({}) en el lote de prueba: {} filas, {} positivas, {} sesiones ({} con ataque)".format(
+        r["vista"], r["modelo"], r["params"], r["filas"], r["positivos"], r["sesiones"],
+        r["sesiones_con_ataque"]))
+    print("   PR-AUC {:.3f} [IC 95 % {:.3f}–{:.3f}]   línea base {:.3f} [{:.3f}–{:.3f}]   "
+          "diferencia {:+.3f} [{:+.3f} a {:+.3f}]".format(
+              m["pr_auc"], m["ic95"]["bajo"], m["ic95"]["alto"], b["pr_auc"], b["ic95"]["bajo"],
+              b["ic95"]["alto"], r["dif_con_base"]["mediana"], r["dif_con_base"]["bajo"],
+              r["dif_con_base"]["alto"]))
+    print("   en el umbral: recall {:.3f} (validación {:.3f})  precisión {:.3f} (validación {:.3f})  "
+          "FPR {:.4f} (validación {:.4f}, tope {:g})".format(
+              e["recall"], val["recall"], e["precision"], val["precision"], e["fpr"], val["fpr"],
+              0.01))
+    ev = m["eventos"]
+    print("   ataques detectados {}/{}  |  falsas alarmas: {} ventanas en {} episodios ({:.2f}/h de "
+          "puerto), {} sobre la víctima".format(ev["detectados"], ev["eventos"], fa["ventanas_fp"],
+                                               fa["episodios_fp"], fa["episodios_fp_por_hora"],
+                                               m["fp_victima"]))
+    for tipo, t in m["por_tipo"].items():
+        print("     {:18} {}/{} ataques".format(tipo, t["detectados"], t["eventos"]))
+    for x in m["no_detectados"]:
+        print("     NO detectado: {} {} {} {:.0f} s a {:.0f} pps".format(
+            x["session_id"][:10], x["host"], x["attack_type"], x["dur_s"], x["rx_pps_mediano"]))
+
+
 def _graficos(args):
     import os
 
@@ -636,6 +765,22 @@ def parser():
     er.add_argument("--modelo", help="por defecto, el ganador de cada vista")
     er.add_argument("--protocolo")
     er.set_defaults(func=_errores)
+
+    fi = sub.add_parser("finalizar", help="reentrena el modelo elegido de cada vista y lo guarda")
+    fi.add_argument("--vista", action="append")
+    fi.add_argument("--protocolo")
+    fi.set_defaults(func=_finalizar)
+
+    vm = sub.add_parser("verificar-modelo", help="carga los modelos finales y verifica sus predicciones")
+    vm.add_argument("--vista", action="append")
+    vm.add_argument("--protocolo")
+    vm.set_defaults(func=_verificar_modelo)
+
+    ef = sub.add_parser("evaluar-final", help="evaluación ÚNICA en el lote de prueba")
+    ef.add_argument("--vista", action="append")
+    ef.add_argument("--repetir", metavar="MOTIVO", help="repetir una evaluación ya hecha (queda registrado)")
+    ef.add_argument("--protocolo")
+    ef.set_defaults(func=_evaluar_final)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")

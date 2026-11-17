@@ -10,6 +10,7 @@
 #   jupyter       JupyterLab de entrenamiento (Parte 2) y su URL con token
 #   jupyter-down  apaga JupyterLab
 #   trainer CMD   corre CMD en el contenedor de entrenamiento (p. ej. pgucc pliegues)
+#   verificar-controlador  carga los modelos finales en un controller desechable con sklearn 0.24
 set -euo pipefail
 cd "$(dirname "$0")"
 C="docker compose"
@@ -38,5 +39,10 @@ case "${1:-}" in
                echo "JupyterLab: http://127.0.0.1:8888/lab?token=$t" ;;
   jupyter-down) $TRAIN stop trainer && $TRAIN rm -f trainer ;;
   trainer)     shift; $TRAIN run --rm --no-deps trainer "$@" ;;
-  *)           sed -n '2,13p' "$0"; exit 1 ;;
+  verificar-controlador)   # mismas versiones que docker/requirements-ml.txt (paquetes de Alpine 3.13)
+               $C run --rm --no-deps --user root -w /opt/pgucc --entrypoint sh controller -c \
+                 'apk add --no-cache -q py3-numpy=1.19.5-r0 py3-scipy=1.5.2-r0 \
+                    py3-scikit-learn=0.24.0-r0 py3-joblib=1.0.0-r0 >/dev/null &&
+                  python3 -m pgucc verificar-modelo' ;;
+  *)           sed -n '2,14p' "$0"; exit 1 ;;
 esac
