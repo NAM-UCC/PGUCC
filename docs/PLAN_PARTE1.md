@@ -1,6 +1,6 @@
 # Parte 1: la red y la generación automática de la base de datos
 
-> Estado: **aprobado y construido** (2026-11-16). Incrementos 1.1–1.6 hechos; falta la corrida grande.
+> Estado: **terminada** (2026-11-17). Incrementos 1.1–1.6 hechos y corrida grande hecha: `dataset-v1` (28 + 10 sesiones, todas válidas al primer intento, D1–D4 aptas en ambos lotes; ver `datos/datasets/dataset-v1/resumen.json`).
 
 ## 1. Qué entrega la Parte 1
 
