@@ -1,0 +1,118 @@
+# Parte 3: el defensor en vivo
+
+> Estado: **propuesta, pendiente de aprobación** (2026-11-17). Las decisiones de la
+> sección 1 las tomó el usuario el 2026-11-17.
+
+## 0. Qué entrega la Parte 3
+
+Una app Ryu que, cada 2 s, lee los contadores de los puertos de borde, calcula
+las mismas 7 features del entrenamiento, consulta los 4 modelos (D1–D4) y,
+cuando una alarma se confirma, **bloquea al atacante** con una regla DROP en su
+leaf. Además, la medición de cuánto sirve: tiempo de detección, tiempo de
+bloqueo, falsos bloqueos y cuánto ataque deja de llegar a la víctima, con
+sesiones **nuevas**.
+
+```
+ colector (cada 2 s) ──► features (las mismas) ──► 4 detectores ──► motor de decisiones ──► DROP en el leaf
+                                                   D1 HGB          rachas de confirmación    hard_timeout,
+                                                   D2 MLP          servidores protegidos     se duplica si
+                                                   D3 LR           bloqueo por protocolo     reincide
+                                                   D4 LSTM / KNN   modo observar / bloquear
+                                                                   │
+                                                                   └─► decisiones.jsonl (todo queda registrado)
+```
+
+## 1. Decisiones (usuario, 2026-11-17)
+
+| Tema | Decisión |
+|---|---|
+| Base | **Se trae el motor de proyecto-grado** (`defensa/motor.py`, `politicas.yaml`) y se adapta a PGUCC: núcleo puro y probado, app Ryu como adaptador |
+| Víctima | **Lista de servidores protegidos**: nunca se bloquean, solo alertan. En cada sesión son los hosts que hacen de servidor (en una red real se conocen de antemano). Cubre el requisito 1 de la Parte 2 |
+| Confirmación | **2 ventanas seguidas** (~4 s) para D1–D3 y **4** para D4, que se parece más al tráfico normal. Una ventana sin alarma corta la racha |
+| Umbral | **Punto medio del hueco**: si entre la ventana normal más alta y el ataque más bajo hay hueco (con FPR ≤ 1 %), el umbral va al medio; si no hay hueco, queda la regla actual. Se calcula solo con las predicciones fuera de pliegue del entrenamiento, antes de ver datos nuevos. Cubre el requisito 2 |
+| D4 | **Se decide con un lote de AJUSTE** entre KNN y LSTM, con una regla fijada ahora: gana el de **menos bloqueos sobre hosts legítimos** siempre que bloquee **al menos tantos ataques** como el otro; si ninguno domina, gana KNN (más conservador). Cubre el requisito 4 |
+| Dónde corre | **App Ryu dentro del controlador**, junto al colector. Se instala scikit-learn 0.24 en la imagen (apk, ya probado) |
+| Lote nuevo | Otra semilla, **ataques más lentos** incluidos (requisito 3). **6 sesiones de ajuste + 10 de evaluación** (~1 h 30 min de VM) |
+| Modo observar | Se calcula **sin VM**, reproduciendo los port stats grabados en el motor (que es puro). También sobre sesiones de la Parte 1 |
+| Escenarios | **Archivo YAML** (`escenarios/*.yaml`): qué ataque, quién, contra quién y en qué segundo. Reproducible. Nunca entra a un dataset |
+| Monitoreo visual | **Fuera del proyecto.** Grafana o paneles en vivo se agregan después de terminar, en el área del usuario. Lo que sí queda: `decisiones.jsonl` y el informe final (tablas y gráficos estáticos para la tesis) |
+
+## 2. Cómo decide el defensor (motor)
+
+Reglas, heredadas de proyecto-grado y ajustadas:
+
+1. **Racha:** una vista confirma cuando su detector alarma `confirmar` ventanas
+   seguidas en el mismo puerto (2 para D1–D3, 4 para D4).
+2. **Bloqueo por protocolo** en el puerto del atacante, con lo mínimo que frena
+   a esa familia: D1 → tcp; D2 → udp + icmp; D3 → todo IP (las IP de origen son
+   falsas); D4 → tcp. El host conserva lo demás (y siempre ARP).
+3. **Temporal:** el bloqueo dura `duracion_s` (30 s; D3 y D4, 60 s) con
+   `hard_timeout`. Si al vencer el host vuelve a confirmar, es reincidencia y
+   el bloqueo dura el doble, hasta 480 s.
+4. **Prioridad** D3 → D2 → D1 → D4: si varias vistas confirman a la vez, la más
+   amplia bloquea primero y las demás no repiten lo ya cubierto.
+5. **Servidores protegidos:** alertan, nunca se bloquean.
+6. **Modo observar:** decide igual pero no aplica nada (`aplicar = false`).
+
+Todo queda en `decisiones.jsonl`: por ventana y puerto, puntajes, alarmas,
+rachas y acciones (alerta, bloqueo, fin de bloqueo, protegido).
+
+## 3. Arquitectura (sigue las reglas de PGUCC)
+
+| Módulo | Capa | Qué hace |
+|---|---|---|
+| `nucleo/motor.py` | núcleo | Motor de decisiones puro (rachas, políticas, prioridad, temporizadores, protegidos, modos). Biblioteca estándar |
+| `nucleo/umbral.py` | núcleo | + `umbral_con_margen` (punto medio del hueco) |
+| `nucleo/defensa_config.py` | núcleo | `config/defensa.yaml` validado |
+| `defensa/detectores.py` | inferencia | Un detector por vista con la misma interfaz. Carga `final/<vista>/` (sklearn o LSTM en numpy). La LSTM guarda las últimas 8 ventanas de cada puerto. **Sin pandas**, porque corre en el controller |
+| `defensa/ventanas_vivo.py` | inferencia | Contadores acumulados → deltas de 2 s → `features.calcular` (la MISMA función del entrenamiento) |
+| `ryu_apps/defensor.py` | app Ryu | Escucha las respuestas de port stats, consulta, decide y aplica `OFPFlowMod` DROP |
+| `casos/reproducir.py` | caso de uso | Modo observar sin VM: port stats grabados → motor → decisiones |
+| `casos/evaluar_defensa.py` | caso de uso | Métricas por ataque y falsos bloqueos, a partir de etiquetas, decisiones y pcap |
+| `config/defensa.yaml` | config | Políticas, modelos y umbrales por vista, modo |
+| `config/experimento_defensa.yaml` | config | Lote nuevo (semilla nueva, tasas más bajas, ajuste + evaluación) |
+| `escenarios/*.yaml` | config | Escenarios de demo |
+
+El generador avisa al defensor, por la misma señal `sesion_activa.json`,
+**qué hosts son servidores** en esa sesión y en qué carpeta escribir
+`decisiones.jsonl`. Las sesiones con defensa llevan `defensa_activa: true` y
+`origen: defensa`, así que la fusión de la Parte 1 las rechaza.
+
+## 4. Cómo se mide (por sesión del lote nuevo)
+
+| Métrica | Cómo |
+|---|---|
+| **Tiempo de detección** | Primera alarma confirmada sobre el atacante − inicio REAL del ataque (de `etiquetas.jsonl`). Incluye la ventana de transición que la Parte 2 no veía, así que es la latencia real |
+| **Tiempo de bloqueo** | Momento en que se instala el DROP − inicio del ataque |
+| **Ataques bloqueados** | % de ataques con al menos un bloqueo sobre su atacante |
+| **Mitigación** | Paquetes del ataque que **llegan** a la víctima (pcap del puerto de la víctima, con la firma de la Parte 1) contra los que **envía** el atacante (pcap de su puerto). Con defensa debería caer a ~0 tras el bloqueo |
+| **Falsos bloqueos** | Bloqueos sobre hosts que no atacaban en ese momento: cuántos, sobre quién (legítimo, servidor, atacante en reposo) y cuánto duraron |
+| **Servidores protegidos** | Cuántas alertas sobre servidores se convirtieron en "protegido" y no en bloqueo |
+| **Consistencia** | El defensor en vivo y la reproducción sin VM de la misma sesión deben dar las mismas decisiones (control de que no hay diferencias entre el código en vivo y el evaluado) |
+
+Todo con intervalos por bootstrap de sesiones, y el lote de evaluación se mide
+**una sola vez**, igual que en la Parte 2.
+
+## 5. Incrementos (cada uno probado, con commit, GUIA.md y bitácora al día)
+
+| # | Incremento | Criterio de terminado |
+|---|---|---|
+| 3.1 | Motor puro + `defensa.yaml` + umbral con margen + detectores (sklearn, LSTM en numpy, estado por puerto). KNN de D4 re-finalizado para competir | Pruebas del motor (rachas, prioridad, reincidencia, protegidos, observar). Umbrales con margen calculados con entrenamiento: D3 queda en el hueco. Detectores dan los mismos puntajes que `final/` |
+| 3.2 | Reproducción sin VM (`pgucc reproducir`) | Sobre el lote de prueba de la Parte 1: las alarmas por ventana coinciden con las de `evaluar-final`. Decisiones razonables (con la LSTM, se ven los falsos bloqueos sobre pings) |
+| 3.3 | Imagen del controller con sklearn 0.24 + app `defensor` en modo observar | Sesión en vivo con `decisiones.jsonl`; vivo = reproducción de la misma sesión. Lag del controller medido (cada ventana procesada en < 2 s) |
+| 3.4 | Bloqueo real (`OFPFlowMod` DROP por protocolo, temporal, reincidencia) | En una sesión corta: tras el bloqueo, el pcap de la víctima deja de recibir el ataque y el tráfico legítimo sigue. Al vencer, la regla desaparece sola |
+| 3.5 | `experimento_defensa.yaml` + lotes `ajuste` (6, se graban en modo observar) y `evaluacion` (10, en modo bloquear) | Planes con tasas más bajas, sin huellas compartidas con los lotes de la Parte 1. Lote de ajuste grabado |
+| 3.6 | Ajuste: KNN contra LSTM en D4 (reproducción sobre el lote de ajuste, con la regla de la sección 1) | Decisión escrita en `config/defensa.yaml` antes de grabar el lote de evaluación |
+| 3.7 | Evaluación del defensor (una vez) sobre el lote de evaluación | Tabla final: detección, bloqueo, mitigación y falsos bloqueos con IC. Gráficos estáticos para la tesis |
+| 3.8 | Modo escenario (YAML) + 2–3 escenarios de demo | `pgucc escenario escenarios/demo_syn.yaml` reproduce la demo igual cada vez |
+
+## 6. Riesgos
+
+| Riesgo | Plan |
+|---|---|
+| La inferencia de 4 modelos sobre 12 puertos tarda más de 2 s en el controller | Se mide en 3.3. KNN (6 MB) es el más lento: unos 17 ms por 1000 ventanas, y aquí son 12 por ciclo |
+| Bloquear un puerto también corta el tráfico **legítimo** de ese host | Por eso el bloqueo es por protocolo, temporal, y nunca sobre servidores protegidos. Se mide en los falsos bloqueos |
+| Un ataque con IP falsa (D3) no se puede atribuir por IP | Se bloquea por **puerto de entrada**, no por IP de origen |
+| Con el bloqueo puesto, el puerto del atacante sigue recibiendo paquetes (el switch los descarta después de contarlos) | Las features siguen viendo el ataque, así que la reincidencia funciona. La mitigación se mide en la víctima |
+| La víctima no está en la lista de protegidos (en una red real puede pasar) | Limitación declarada. El lote de evaluación mide cuántas veces el defensor habría intentado bloquear a un servidor |
+| 4 ventanas de confirmación en D4 dan 8 s de latencia | Es el costo de no cortar legítimos. Se reporta |
