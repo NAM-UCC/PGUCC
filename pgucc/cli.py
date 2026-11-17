@@ -20,6 +20,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc verificar-modelo [--vista V]   carga cada modelo final y comprueba sus predicciones
     pgucc evaluar-final [--vista V]   evaluación ÚNICA en el lote de prueba
     pgucc lstm [--vista V] [--ventanas N]   experimento LSTM con los mismos pliegues (contenedor lstm)
+    pgucc umbrales-defensa [--extra CARPETA]   umbrales con margen de los modelos del defensor (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -497,13 +498,15 @@ def _finalizar(args):
         with open(os.path.join(base, v + ".json")) as f:
             doc = json.load(f)
         regla = doc["seleccion"]["ganador"]
-        m = PR.elegido(v, regla, decisiones)
+        m = args.modelo or PR.elegido(v, regla, decisiones)
         df = datos.cargar_vista(carpeta_ds, v, pr.lote_entrenamiento)
         ruta_csv = datos.ruta_vista(carpeta_ds, v)
         extra = {"ganador_regla": regla, "decision": decisiones.get(v),
                  "validacion_anidada": {k: doc["modelos"][m][k] for k in
                                         ("pr_auc", "peor_pliegue", "en_umbral", "fp_victima")}}
-        pares = [(m, v), ("BASE", v + "_BASE")]
+        pares = [(m, args.destino or v), ("BASE", v + "_BASE")]
+        if args.modelo:
+            pares = pares[:1]            # candidato suelto: no se toca la línea base
         if m == "LSTM":
             print("{}: el modelo elegido es la LSTM; se finaliza en su contenedor con "
                   "`./lab lstm pgucc lstm --vista {} --finalizar`".format(v, v))
@@ -734,6 +737,51 @@ def _finalizar_lstm(df, v, r, n, config, pr):
         v, destino, r["umbral"], dif), flush=True)
 
 
+def _umbrales_defensa(args):
+    """Umbral con margen (punto medio del hueco) de cada modelo que usa el
+    defensor, con los puntajes fuera de pliegue del ENTRENAMIENTO."""
+    import json
+    import os
+
+    import pandas as pd
+
+    from pgucc.modelado import artefactos, datos
+    from pgucc.nucleo import umbral as U
+    pr = composicion.protocolo(args.protocolo)
+    de = composicion.defensa()
+    carpeta_final = _carpeta_final(pr)
+    carpetas = {pol.modelo: v for v, pol in de.vistas.items()}
+    for extra in args.extra or []:
+        carpetas[extra] = extra.split("_")[0]
+    out = {}
+    print("{:8} {:5} {:>10} {:>10} {:>10} {:>10}   en entrenamiento (fuera de pliegue)".format(
+        "carpeta", "mod.", "umbral", "margen", "bajo", "alto"))
+    for carpeta, v in carpetas.items():
+        _, meta = artefactos.cargar(os.path.join(carpeta_final, carpeta))
+        df = datos.cargar_vista(composicion.carpeta_dataset(pr.dataset), v, pr.lote_entrenamiento)
+        if meta.get("tipo") == "lstm_numpy":
+            oof = pd.read_csv(os.path.join(composicion.carpeta_modelos(pr.dataset), "lstm", v + "_oof.csv.gz"))
+            if not (oof["session_id"].to_numpy() == df["session_id"].to_numpy()).all():
+                raise SystemExit("{}: los puntajes de la LSTM no coinciden con la vista".format(v))
+            p, y = oof["LSTM"].to_numpy(), df["label"].to_numpy()
+        else:
+            p, y = artefactos.puntajes_fuera_de_pliegue(df, meta["modelo"], meta["params"], pr)
+        r = U.umbral_con_margen(p, y, pr.tope_fpr)
+        m = U.matriz(p, y, r["umbral"])
+        out[carpeta] = dict(r, vista=v, modelo=meta["modelo"], umbral_modelo=meta["umbral"],
+                            recall=m["recall"], precision=m["precision"], fpr=m["fpr"])
+        print("{:8} {:5} {:>10.4g} {:>10.4g} {:>10} {:>10.4g}   recall {:.3f} precisión {:.3f} FPR {:.4f}".format(
+            carpeta, meta["modelo"], meta["umbral"], r["umbral"],
+            "-" if r["bajo"] is None else "{:.4g}".format(r["bajo"]), r["alto"],
+            m["recall"], m["precision"], m["fpr"]), flush=True)
+    destino = composicion.carpeta_defensa(pr.dataset)
+    os.makedirs(destino, exist_ok=True)
+    with open(os.path.join(destino, "umbrales.json"), "w") as f:
+        json.dump(out, f, indent=1, ensure_ascii=False)
+    print("guardado en " + os.path.join(destino, "umbrales.json"))
+    return 0
+
+
 def _graficos(args):
     import os
 
@@ -900,6 +948,8 @@ def parser():
 
     fi = sub.add_parser("finalizar", help="reentrena el modelo elegido de cada vista y lo guarda")
     fi.add_argument("--vista", action="append")
+    fi.add_argument("--modelo", help="finalizar este modelo en vez del elegido (un candidato)")
+    fi.add_argument("--destino", help="carpeta en final/ (con --modelo), p. ej. D4_KNN")
     fi.add_argument("--protocolo")
     fi.set_defaults(func=_finalizar)
 
@@ -922,6 +972,11 @@ def parser():
                     help="además, entrenar con todo y exportar a numpy en final/<vista>/")
     ls.add_argument("--protocolo")
     ls.set_defaults(func=_lstm)
+
+    ud = sub.add_parser("umbrales-defensa", help="umbrales con margen para el defensor (trainer)")
+    ud.add_argument("--extra", action="append", help="otra carpeta de final/ (p. ej. D4_KNN)")
+    ud.add_argument("--protocolo")
+    ud.set_defaults(func=_umbrales_defensa)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")

@@ -34,6 +34,18 @@ def protocolo(ruta=None):
     return yaml_archivo.cargar_protocolo(ruta or PROTOCOLO)
 
 
+DEFENSA = os.environ.get("PGUCC_DEFENSA", "config/defensa.yaml")
+
+
+def defensa(ruta=None):
+    from pgucc.nucleo import defensa_config
+    return defensa_config.desde_dict(yaml_archivo.leer(ruta or DEFENSA))
+
+
+def carpeta_defensa(dataset):
+    return os.path.join(DATOS, "modelos", dataset, "defensa")
+
+
 DECISIONES = os.environ.get("PGUCC_DECISIONES", "config/decisiones_modelado.yaml")
 
 

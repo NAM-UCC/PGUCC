@@ -711,3 +711,60 @@ del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
 11. `./lab trainer pgucc graficos` (nueve PNG) y `./lab informe` (HTML).
     En Jupyter, `02_resultados` se ejecuta completo sin errores.
 12. `./lab lstm pgucc lstm`: por vista, la tabla con la LSTM y su puesto.
+
+---
+
+## 11. Parte 3: el defensor en vivo
+
+Plan completo y decisiones en [`docs/PLAN_PARTE3.md`](docs/PLAN_PARTE3.md). El
+defensor es una app Ryu que cada 2 s calcula las mismas 7 features, consulta
+los 4 modelos y, si una alarma se confirma, bloquea al atacante con una regla
+DROP en su leaf.
+
+### 11.1 Configuración: `config/defensa.yaml`
+
+Por vista: qué modelo usa (carpeta en `datos/modelos/dataset-v1/final/`), qué
+umbral (`margen` o `modelo`), cuántas ventanas seguidas en alarma hacen falta
+para bloquear (`confirmar`: 2, y 4 en D4), qué protocolos se cortan en el puerto
+del atacante y por cuánto tiempo. También la prioridad entre vistas
+(D3 → D2 → D1 → D4) y el modo (`bloquear` u `observar`).
+
+**Cómo decide** (`pgucc/nucleo/motor.py`):
+1. Bloquea cuando una vista alarma `confirmar` ventanas seguidas sobre el mismo
+   host. Una ventana sin alarma reinicia la cuenta.
+2. Corta solo los protocolos de esa familia: D1 tcp, D2 udp + icmp, D3 todo IP
+   (las IP de origen son falsas) y D4 tcp. El host conserva lo demás.
+3. El bloqueo es temporal: 30 s (60 s en D3 y D4). Si al vencer el host sigue
+   atacando, se repite con el doble de tiempo, hasta 480 s.
+4. Los **servidores protegidos** nunca se bloquean: generan un aviso
+   `protegido`. Así se evita bloquear a la víctima, que en los floods TCP se
+   parece al atacante.
+5. En modo `observar` decide igual pero no corta nada.
+
+### 11.2 Umbrales con margen
+
+```bash
+./lab trainer pgucc umbrales-defensa --extra D4_KNN
+```
+Para cada modelo del defensor, toma sus puntajes fuera de pliegue del
+**entrenamiento** y pone el umbral en el **punto medio del hueco** entre la
+ventana normal más alta y el ataque más débil. En el entrenamiento da la misma
+matriz de confusión que antes, pero deja margen para ataques más suaves que los
+vistos (la causa del recall 0,53 de D3 en la Parte 2; bitácora, error 12). Por
+ejemplo, en D3 el umbral pasa de 0,888 a 0,777. Se guarda en
+`datos/modelos/dataset-v1/defensa/umbrales.json`.
+
+`--extra D4_KNN` calcula también el del candidato KNN de D4, que compite con la
+LSTM en el lote de ajuste (3.6). Ese candidato se crea con:
+```bash
+./lab trainer pgucc finalizar --vista D4 --modelo KNN --destino D4_KNN
+```
+
+### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
+
+1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:
+   todo en `OK`. Las pruebas del motor cubren rachas, prioridad, reincidencia,
+   protegidos y el modo observar. Las de los detectores comprueban que en vivo
+   dan lo mismo que por lotes.
+2. `./lab trainer pgucc umbrales-defensa --extra D4_KNN`: cinco filas. La columna
+   `margen` queda entre `bajo` y `alto`.

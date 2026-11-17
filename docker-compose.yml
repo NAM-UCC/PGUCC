@@ -60,6 +60,7 @@ services:
       - PGUCC_PROTOCOLO=/opt/pgucc/config/modelado.yaml   # rutas absolutas: el notebook
       - PGUCC_EXPERIMENTO=/opt/pgucc/config/experimento.yaml   # corre desde notebooks/
       - PGUCC_DECISIONES=/opt/pgucc/config/decisiones_modelado.yaml
+      - PGUCC_DEFENSA=/opt/pgucc/config/defensa.yaml
       - JUPYTER_TOKEN=${JUPYTER_TOKEN:-}
     volumes:
       - ./:/opt/pgucc:ro

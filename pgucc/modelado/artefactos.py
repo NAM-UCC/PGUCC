@@ -44,6 +44,18 @@ def sha256_archivo(ruta):
     return h.hexdigest()
 
 
+def puntajes_fuera_de_pliegue(df, sigla, params, protocolo):
+    """Puntajes fuera de pliegue (pliegues externos por sesión) con params FIJOS."""
+    from pgucc.modelado import datos, evaluacion
+    X, y, grupos = datos.X_y_grupos(df)
+    parts = evaluacion.particiones_indices(grupos, datos.conteos_por_sesion(df), protocolo)
+    p = np.full(len(y), np.nan)
+    for ie, iv, _ in parts:
+        m = catalogo.entrenar(sigla, X[ie], y[ie], protocolo.semilla, params=params)
+        p[iv] = catalogo.puntaje(m, X[iv])
+    return p, y
+
+
 def umbral_con_params(df, sigla, params, protocolo):
     """Puntajes fuera de pliegue (pliegues externos) con params FIJOS y el
     umbral con FPR <= tope sobre ellos."""

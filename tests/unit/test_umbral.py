@@ -70,5 +70,30 @@ class TestUmbral(unittest.TestCase):
             U.precision_promedio([0.1], [0])
 
 
+class TestMargen(unittest.TestCase):
+    def test_punto_medio_del_hueco(self):
+        # El caso de D3: normales hasta 0,54, ataques desde 0,888.
+        y = [0] * 200 + [1] * 10
+        p = [0.54 * i / 199 for i in range(200)] + [0.888 + 0.01 * i for i in range(10)]
+        r = U.umbral_con_margen(p, y, 0.01)
+        self.assertAlmostEqual(r["alto"], 0.888)
+        self.assertAlmostEqual(r["bajo"], 0.54)             # el negativo más alto
+        self.assertAlmostEqual(r["umbral"], 0.714)
+        self.assertAlmostEqual(r["umbral"], (r["bajo"] + r["alto"]) / 2)
+        # Misma matriz de confusión que el umbral pegado.
+        self.assertEqual(U.matriz(p, y, r["umbral"]), U.matriz(p, y, r["alto"]))
+        # Y un ataque más suave (0,83) que antes quedaba fuera ahora entra.
+        self.assertGreater(0.83, r["umbral"])
+
+    def test_misma_matriz_siempre(self):
+        azar = random.Random(9)
+        for _ in range(200):
+            y = [1 if azar.random() < 0.1 else 0 for _ in range(80)] + [0, 1]
+            p = [round(azar.random(), 3) for _ in y]
+            r = U.umbral_con_margen(p, y, 0.05)
+            self.assertEqual(U.matriz(p, y, r["umbral"]), U.matriz(p, y, r["alto"]))
+            self.assertLessEqual(r["umbral"], r["alto"])
+
+
 if __name__ == "__main__":
     unittest.main()

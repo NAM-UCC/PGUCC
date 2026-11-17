@@ -84,3 +84,23 @@ def precision_promedio(puntajes: Sequence[float], y: Sequence[int]) -> float:
             ap += (nuevos / total_pos) * (vp / vistos)
         i = j
     return ap
+
+
+def umbral_con_margen(puntajes: Sequence[float], y: Sequence[int], tope_fpr: float) -> Dict[str, float]:
+    """Umbral en el PUNTO MEDIO del hueco (Parte 3; ver la bitácora, error 12).
+
+    `umbral_por_fpr` deja el umbral pegado al ataque más débil conocido (`alto`).
+    Aquí se busca `bajo` = el puntaje negativo más alto por debajo de `alto` (la
+    ventana normal más alta que NO entra en alarma) y el umbral va al medio. En
+    los datos de entrenamiento da la misma matriz de confusión (entre `bajo` y
+    `alto` no hay puntajes de ninguna clase), pero deja margen hacia ataques más
+    suaves que los vistos. Si no hay ninguna ventana normal por debajo, queda `alto`."""
+    alto = umbral_por_fpr(puntajes, y, tope_fpr)
+    if not any(int(e) == 1 and float(p) >= alto for p, e in zip(puntajes, y)):
+        # Con el tope no se detecta ningún ataque: no hay hueco que aprovechar.
+        return {"umbral": alto, "bajo": None, "alto": alto, "hueco": 0.0}
+    debajo = [float(p) for p, e in zip(puntajes, y) if int(e) == 0 and float(p) < alto]
+    if not debajo:
+        return {"umbral": alto, "bajo": None, "alto": alto, "hueco": 0.0}
+    bajo = max(debajo)
+    return {"umbral": (bajo + alto) / 2.0, "bajo": bajo, "alto": alto, "hueco": alto - bajo}

@@ -1,0 +1,39 @@
+# Defensor de la Parte 3. Se valida en pgucc/nucleo/defensa_config.py.
+#
+# modelo:      carpeta en datos/modelos/<dataset>/final/ con el modelo de la vista.
+# umbral:      "margen" = punto medio del hueco (nucleo/umbral.umbral_con_margen),
+#              calculado con `pgucc umbrales-defensa`; "modelo" = el de modelo.json.
+# confirmar:   ventanas SEGUIDAS (de 2 s) con alarma antes de bloquear.
+# bloquear:    protocolos que se cortan en el puerto del atacante (DROP en su
+#              leaf). "ip" = todo IPv4 (deja ARP). Lo mínimo que frena a la familia.
+# duracion_s:  primer bloqueo (hard_timeout). Si reincide, el doble, hasta duracion_max_s.
+
+modo: bloquear                 # bloquear | observar (decide igual, no aplica)
+prioridad: [D3, D2, D1, D4]    # D3 corta todo el IP: cubre a las demás
+duracion_max_s: 480
+
+vistas:
+  D1:                          # floods TCP
+    modelo: D1                 # HGB
+    umbral: margen
+    confirmar: 2
+    bloquear: [tcp]
+    duracion_s: 30
+  D2:                          # volumétricos
+    modelo: D2                 # MLP
+    umbral: margen
+    confirmar: 2
+    bloquear: [udp, icmp]
+    duracion_s: 30
+  D3:                          # spoofing: las IP de origen son falsas → todo el puerto
+    modelo: D3                 # LR
+    umbral: margen
+    confirmar: 2
+    bloquear: [ip]
+    duracion_s: 60
+  D4:                          # baja tasa: se parece a tráfico normal → más evidencia
+    modelo: D4                 # LSTM; compite con D4_KNN en el lote de ajuste (3.6)
+    umbral: margen
+    confirmar: 4
+    bloquear: [tcp]
+    duracion_s: 60

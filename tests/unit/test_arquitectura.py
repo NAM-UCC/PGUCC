@@ -30,6 +30,12 @@ def _modulos(carpeta):
 
 
 class TestCapas(unittest.TestCase):
+    def test_defensa_sin_pandas_ni_torch(self):
+        # pgucc/defensa corre en el controller: no hay pandas ni PyTorch.
+        for ruta in _modulos(os.path.join(PAQ, "defensa")):
+            for mod in _imports(ruta):
+                self.assertNotIn(mod.split(".")[0], ("pandas", "torch", "mininet", "yaml"), ruta)
+
     def test_torch_solo_en_lstm(self):
         # PyTorch no existe en el trainer ni en el controller: solo pgucc/lstm puede usarlo.
         for carpeta in ("nucleo", "modelado", "casos", "adaptadores", "ryu_apps"):

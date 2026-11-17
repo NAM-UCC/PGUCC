@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **propuesta, pendiente de aprobación** (2026-11-17). Las decisiones de la
+> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -35,6 +35,7 @@ sesiones **nuevas**.
 | Lote nuevo | Otra semilla, **ataques más lentos** incluidos (requisito 3). **6 sesiones de ajuste + 10 de evaluación** (~1 h 30 min de VM) |
 | Modo observar | Se calcula **sin VM**, reproduciendo los port stats grabados en el motor (que es puro). También sobre sesiones de la Parte 1 |
 | Escenarios | **Archivo YAML** (`escenarios/*.yaml`): qué ataque, quién, contra quién y en qué segundo. Reproducible. Nunca entra a un dataset |
+| Alcance | El área del proyecto es todo lo de las Partes 1 y 2 **más la integración de los modelos para que funcionen en vivo** (esta parte) |
 | Monitoreo visual | **Fuera del proyecto.** Grafana o paneles en vivo se agregan después de terminar, en el área del usuario. Lo que sí queda: `decisiones.jsonl` y el informe final (tablas y gráficos estáticos para la tesis) |
 
 ## 2. Cómo decide el defensor (motor)
@@ -105,6 +106,26 @@ Todo con intervalos por bootstrap de sesiones, y el lote de evaluación se mide
 | 3.6 | Ajuste: KNN contra LSTM en D4 (reproducción sobre el lote de ajuste, con la regla de la sección 1) | Decisión escrita en `config/defensa.yaml` antes de grabar el lote de evaluación |
 | 3.7 | Evaluación del defensor (una vez) sobre el lote de evaluación | Tabla final: detección, bloqueo, mitigación y falsos bloqueos con IC. Gráficos estáticos para la tesis |
 | 3.8 | Modo escenario (YAML) + 2–3 escenarios de demo | `pgucc escenario escenarios/demo_syn.yaml` reproduce la demo igual cada vez |
+
+## 5.1 Resultado del 3.1 (2026-11-17)
+
+- `nucleo/motor.py` (puro), `nucleo/defensa_config.py` + `config/defensa.yaml`,
+  `nucleo/umbral.umbral_con_margen`, `defensa/detectores.py` (sin pandas).
+- KNN de D4 finalizado como candidato (`final/D4_KNN`).
+- Umbrales con margen (puntajes fuera de pliegue del entrenamiento):
+
+| Carpeta | Modelo | Umbral anterior | Con margen | Hueco (bajo – alto) |
+|---|---|---|---|---|
+| D1 | HGB | 0,657 | 0,569 | 0,480 – 0,657 |
+| D2 | MLP | 0,681 | 0,677 | 0,673 – 0,681 |
+| D3 | LR | 0,888 | **0,777** | 0,667 – 0,888 |
+| D4 | LSTM | 0,800 | 0,792 | 0,784 – 0,800 |
+| D4_KNN | KNN | 0,689 | 0,667 | 0,644 – 0,689 |
+
+- Detectores en vivo (ventana por ventana) = cálculo por lotes de la Parte 2:
+  diferencia ≤ 6e-16 en sklearn y ≤ 6e-8 en la LSTM (float32).
+- **No se usa el lote de prueba de la Parte 2 para afirmar que el margen
+  "arregla" D3.** Eso se medirá con el lote nuevo.
 
 ## 6. Riesgos
 

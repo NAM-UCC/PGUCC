@@ -31,6 +31,7 @@ plan).
 | 14 | 2.7 | 🔍 | La LSTM confunde pings sostenidos con SYN lento | **Sí: 33 falsas alarmas sobre legítimos en D4 de prueba** |
 | 15 | 2.7 | 🐛 | `robustez` marcaba como "indistinguibles" a modelos mejores que el ganador | No: hasta entonces todos los rivales eran peores |
 | 16 | 2.x | 🐛 | Errores menores de código y de pruebas | No (lista abajo) |
+| 17 | 3.1 | 🐛 | Umbral con margen: caso borde que creaba una falsa alarma | No: detectado por las pruebas antes de usarse |
 
 ---
 
@@ -199,6 +200,23 @@ plan).
 | `docker/lstm.Dockerfile` | `--index-url` de PyTorch no tenía `flit_core` | Falló la construcción; se usó `--extra-index-url` + `torch==…+cpu` |
 | `modelado/catalogo.py` | Aviso de sklearn 1.x por importar `enable_hist_gradient_boosting` | Salida del contenedor lstm; solo se importa en 0.24 |
 | SVC con etiquetas desplazadas | Tardaba ~1 min por corrida (datos sin estructura) | Se detuvo; las pruebas anti-fuga usan LR y RF |
+
+---
+
+## Parte 3: defensor en vivo
+
+### 17. 🐛 Umbral con margen: caso borde (3.1) — *error del asistente*
+- **Qué pasó:** cuando con el tope de falsas alarmas no se detecta ningún ataque,
+  el umbral "pegado" queda por encima de todos los puntajes. La primera versión
+  del punto medio lo bajaba hasta la mitad entre la ventana normal más alta y
+  ese valor, y **creaba una falsa alarma**.
+- **Cómo se detectó:** una prueba con 200 casos al azar que exige "misma matriz
+  de confusión que el umbral pegado".
+- **Solución:** si el umbral no captura ningún ataque, no hay hueco que
+  aprovechar y queda como está.
+- **Nota:** las detecciones en vivo y por lotes de la LSTM difieren en ~1e-8
+  porque el cálculo por lotes guarda las secuencias en float32. No cambia
+  ninguna alarma.
 
 ---
 
