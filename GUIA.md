@@ -859,6 +859,30 @@ Los separa en antes y después del bloqueo. También lista las reglas vencidas y
 los paquetes que descartó cada una. Se guarda en la sesión como
 `mitigacion.json`.
 
+### 11.6 Experimento del defensor: lotes nuevos
+
+`config/experimento_defensa.yaml` usa el mismo generador que la Parte 1, con
+**semillas nuevas** y **ataques más lentos** (floods desde 100 pps y SYN lento
+desde 5 pps), que fueron el punto débil de la Parte 2. Va en un archivo aparte
+para no cambiar el experimento de la Parte 1. Tiene dos lotes, y cada uno
+declara cómo actúa el defensor:
+
+| Lote | Sesiones | Defensor | Para qué |
+|---|---|---|---|
+| `ajuste` | 6 | observa | Elegir entre KNN y LSTM en D4 (3.6) |
+| `evaluacion` | 10 | bloquea | La medición final, una sola vez (3.7) |
+
+```bash
+docker compose run --rm --no-deps mininet pgucc planear --config config/experimento_defensa.yaml \
+       --contra config/experimento.yaml          # ver los planes; 0 huellas compartidas con la Parte 1
+docker compose exec mininet pgucc generar --config config/experimento_defensa.yaml --lote ajuste       # ~31 min
+docker compose exec mininet pgucc generar --config config/experimento_defensa.yaml --lote evaluacion   # ~52 min
+docker compose exec mininet pgucc lotes --config config/experimento_defensa.yaml
+```
+`generar` pasa la defensa del lote a cada sesión (con sus servidores
+protegidos) y es reanudable igual que en la Parte 1. Estas sesiones llevan
+`origen: defensa` y nunca entran a un dataset de entrenamiento.
+
 ### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
 
 1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:

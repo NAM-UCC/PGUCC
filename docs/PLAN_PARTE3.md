@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.4. Las decisiones de la
+> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.5. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -208,6 +208,17 @@ defensa en modo **bloquear**:
   familias al entrenar, así que sus modelos no saben que un icmp_flood "no es
   suyo". Los bloqueos son más amplios de lo necesario, pero siempre sobre
   atacantes. Se medirá en 3.7.
+
+## 5.5 Resultado del 3.5 (2026-11-17)
+
+- `config/experimento_defensa.yaml`: semillas 303 (ajuste) y 404 (evaluación),
+  floods desde 100 pps y SYN lento desde 5 pps. Ajuste: cada tipo en 2
+  sesiones; evaluación: en 3. Las dos tienen una sesión sin ataques. 0 huellas
+  compartidas con la Parte 1.
+- **Lote de ajuste grabado:** 6/6 sesiones válidas al primer intento, en
+  31 min, con el defensor observando.
+- Un primer intento se descartó por un error de coordinación (dos redes a la
+  vez; bitácora 21).
 
 ## 6. Riesgos
 
