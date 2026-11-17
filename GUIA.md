@@ -464,8 +464,8 @@ La línea base compite como uno más. Si gana, se dice.
 
 **Decisiones declaradas:** `config/decisiones_modelado.yaml` registra las
 excepciones a la regla, con fecha, el modelo que elegía la regla y el motivo.
-Hoy hay una: en D1 se usa HGB en lugar de DT, por el análisis por evento
-(10.11). La evaluación final, los gráficos y `pgucc errores` usan el **modelo
+Hoy hay dos: en D1 se usa HGB en lugar de DT, por el análisis por evento
+(10.11), y en D4 la LSTM en lugar de KNN, por el experimento LSTM (10.13). La evaluación final, los gráficos y `pgucc errores` usan el **modelo
 elegido**. Si la regla deja de elegir lo que dice el archivo, el sistema avisa
 con un error en lugar de aplicar la decisión a ciegas.
 
@@ -618,6 +618,24 @@ que los demás modelos. Al final pone a la LSTM en la tabla de su vista con la
 regla del ganador e indica su puesto. Configuración fija (32 neuronas, 12
 épocas), sin ajuste de hiperparámetros. Resultados en
 `datos/modelos/dataset-v1/lstm/`.
+
+**`--finalizar`** entrena la LSTM con todo el lote de entrenamiento y la
+exporta a `final/<vista>/` (`pesos.npz` + `modelo.json`). Solo lo hace en las
+vistas cuyo modelo elegido es la LSTM (hoy D4, por decisión declarada); en las
+demás no toca nada. La exportada se ejecuta **solo con numpy**
+(`pgucc/lstm/numpy_red.py`), así que corre en el controller sin PyTorch.
+`pgucc verificar-modelo` y `./lab verificar-controlador` la verifican igual
+que a las demás.
+
+```bash
+./lab lstm pgucc lstm --finalizar
+./lab verificar-controlador
+```
+
+`pgucc lstm` también agrega la LSTM a los resultados del modo anidado, para que
+`robustez`, `errores` y los gráficos la incluyan. **Orden de los comandos**:
+`entrenar` → `lstm` → `robustez` → `errores` → `graficos`. Si se vuelve a
+correr `entrenar`, hay que volver a correr `lstm`.
 
 Si una ventana anterior falta (las de transición no están en el dataset), esa
 posición va en ceros y una columna `presente` lo indica. Se comprobó que esa

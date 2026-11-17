@@ -89,4 +89,4 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 2.4 Autenticidad (anti-fuga) + robustez (bootstrap por sesión, Wilcoxon) | ✅ |
 | 2.5 Análisis de errores + métricas por evento + gráficos (notebook 02) | ✅ |
 | 2.6 Modelos finales (cargan en el controller) + evaluación única en prueba | ✅ |
-| 2.7 LSTM (experimento aparte; 1.ª en D4) | ✅ |
+| 2.7 LSTM (1.ª en D4 → elegida; exportada a numpy, corre en el controller) | ✅ |

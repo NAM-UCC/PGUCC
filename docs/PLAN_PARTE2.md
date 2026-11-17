@@ -280,7 +280,26 @@ métricas que el resto. ~20 s por vista.
 - Fuga propia de la LSTM descartada: la columna `presente` (ventana anterior
   ausente) sola da PR-AUC = azar (0,016). La ventana anterior falta en el
   3,5 % de los positivos y en el 3,5 % de los negativos.
-- La LSTM **no se evaluó en el lote de prueba** (el de D4 ya se usó con KNN).
+**Decisión del usuario (2026-11-17): D4 pasa a la LSTM, declarada** en
+`config/decisiones_modelado.yaml` (la regla elegía KNN). Se exportó a numpy
+(`pgucc/lstm/numpy_red.py`): corre en el controller sin PyTorch y da lo mismo
+que PyTorch (< 1e-7). Se evaluó una vez en el lote de prueba con
+`--repetir` (el resultado de KNN queda en el historial de `D4_prueba.json`):
+
+| D4 en prueba | PR-AUC [IC 95 %] | Recall | Precisión | FPR | Ataques | FA episodios/h | FA sobre legítimos |
+|---|---|---|---|---|---|---|---|
+| KNN (regla) | 0,961 [0,869–1,000] | 0,919 | 0,935 | 0,14 % | 13/13 | 2,48 | 0 (20 sobre atacantes en reposo) |
+| **LSTM (elegida)** | 1,000 [0,999–1,000] | 1,000 | 0,878 | 0,30 % | 13/13 | 4,39 | **33** (21 pings sostenidos) |
+
+- La LSTM ordena mejor y no pierde ninguna ventana de ataque, pero en prueba
+  da **falsas alarmas sobre usuarios legítimos**, algo que ningún otro modelo
+  elegido hizo. Casi todas son pings sostenidos (~5 pps de ~90 B): el mismo
+  patrón "pocos paquetes chicos, sin parar" que aprendió para el SYN lento. En
+  validación eran 0,56 episodios/h y en prueba 4,39.
+- No se vuelve a KNN mirando este resultado: eso sería elegir con el lote de
+  prueba. **Requisito para la Parte 3:** comparar KNN y LSTM en D4 con sesiones
+  **nuevas** (en vivo), y decidir allí cuál bloquea, o si la LSTM solo alerta y
+  KNN confirma.
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 

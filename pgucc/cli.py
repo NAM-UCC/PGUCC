@@ -403,7 +403,7 @@ def _robustez(args):
             time.time() - t0), flush=True)
         print(robustez.texto(res, orden))
         empatados = [m for m in orden if m != sel["ganador"] and
-                     res["modelos"][m]["dif_ganador"]["bajo"] <= 0]
+                     res["modelos"][m]["dif_ganador"]["bajo"] <= 0 <= res["modelos"][m]["dif_ganador"]["alto"]]
         print("   indistinguibles del ganador en PR-AUC (IC de la diferencia cruza 0): {}".format(
             ", ".join(empatados) or "ninguno"), flush=True)
         res["indistinguibles"] = empatados
