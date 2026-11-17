@@ -1,7 +1,7 @@
 # Parte 2: entrenamiento, validación y elección de los modelos
 
 > Estado: **aprobado** (2026-11-17), en construcción. Las decisiones de la sección 1
-> las tomó el usuario el 2026-11-17. Hecho: 2.1–2.6. Falta 2.7 (LSTM).
+> las tomó el usuario el 2026-11-17. Hecho: 2.1–2.7. Parte 2 construida.
 
 ## 0. Qué entrega la Parte 2
 
@@ -256,6 +256,31 @@ igual en el controller (Python 3.8.15, scikit-learn 0.24.0).
 3. **Tasas fuera de rango:** los ataques más lentos que los del entrenamiento
    son el punto débil (árboles en D3 de validación, umbral de la LR en prueba).
    Conviene que el generador de la Parte 3 incluya tasas más bajas.
+
+## 4.6 Resultado del 2.7: LSTM (2026-11-17)
+
+LSTM de una capa (32 neuronas) sobre las últimas 8 ventanas (16 s), 12 épocas,
+pos_weight para el desbalance, configuración fija. Mismos pliegues, umbral y
+métricas que el resto. ~20 s por vista.
+
+| Vista | Puesto | Peor pliegue | PR-AUC | Ataques | FA/h | FP víctima | Elegido (peor pliegue) |
+|---|---|---|---|---|---|---|---|
+| D1 | 7/10 | 0,603 | 0,892 | 54/54 | 3,75 | 245 | HGB (0,810) |
+| D2 | 4/10 | 0,870 | 0,897 | 43/43 | 1,51 | 183 | MLP (0,945) |
+| D3 | 7/10 | 0,990 | 0,998 | 27/27 | 4,30 | 5 | LR (1,000) |
+| **D4** | **1/10** | **0,999** | **0,999** | 26/26 | **0,56** | 9 | KNN (0,927; 1,71 FA/h) |
+
+- **D4 (baja tasa): la LSTM es la mejor**, y la diferencia es real. El bootstrap
+  contra KNN da +0,029 [+0,012 a +0,072], un intervalo que no cruza el 0.
+  Con etiquetas desplazadas cae a 0,034 (máximo 0,040; p = 0,091, el mínimo
+  con 10 corridas). Explicación física: un SYN lento a 10–50 pps parece
+  tráfico normal en una ventana suelta, pero persiste en el tiempo.
+- En las demás vistas no aporta: los floods ya se ven en una sola ventana y la
+  LSTM confunde más a la víctima.
+- Fuga propia de la LSTM descartada: la columna `presente` (ventana anterior
+  ausente) sola da PR-AUC = azar (0,016). La ventana anterior falta en el
+  3,5 % de los positivos y en el 3,5 % de los negativos.
+- La LSTM **no se evaluó en el lote de prueba** (el de D4 ya se usó con KNN).
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 

@@ -602,6 +602,27 @@ el resultado anterior:
 ./lab informe          # → datos/modelos/dataset-v1/informe.html (se abre con el navegador)
 ```
 
+### 10.13 Experimento LSTM
+
+```bash
+./lab lstm pgucc lstm                    # 4 vistas (~2 min); la imagen pesa ~1,7 GB la primera vez
+./lab lstm pgucc lstm --vista D4 --ventanas 8 --epocas 12
+```
+Una red LSTM (PyTorch, CPU) que ve las **últimas N ventanas** de cada puerto
+(por defecto 8, es decir 16 s), no solo la actual. Corre en su propio
+contenedor `lstm` (Python 3.10) para no tocar las versiones del trainer, que
+deben coincidir con las del controller.
+
+Usa los **mismos pliegues por sesión, el mismo umbral y las mismas métricas**
+que los demás modelos. Al final pone a la LSTM en la tabla de su vista con la
+regla del ganador e indica su puesto. Configuración fija (32 neuronas, 12
+épocas), sin ajuste de hiperparámetros. Resultados en
+`datos/modelos/dataset-v1/lstm/`.
+
+Si una ventana anterior falta (las de transición no están en el dataset), esa
+posición va en ceros y una columna `presente` lo indica. Se comprobó que esa
+columna sola no delata los ataques: da PR-AUC igual al azar.
+
 ### 10.10 Gráficos de resultados
 
 **En Jupyter:** `./lab jupyter`, abrir `notebooks/02_resultados.ipynb` y
@@ -671,3 +692,4 @@ del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
     (eso también es la prueba). Los resultados están en `final/<vista>_prueba.json`.
 11. `./lab trainer pgucc graficos` (nueve PNG) y `./lab informe` (HTML).
     En Jupyter, `02_resultados` se ejecuta completo sin errores.
+12. `./lab lstm pgucc lstm`: por vista, la tabla con la LSTM y su puesto.

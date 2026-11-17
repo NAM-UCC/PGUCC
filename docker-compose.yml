@@ -71,3 +71,19 @@ services:
               --ServerApp.token=\"$$JUPYTER_TOKEN\" --ServerApp.password=''"]
     ports:
       - "8888:8888"
+
+  # Experimento LSTM (Parte 2, 2.7). Perfil "train".
+  #   ./lab lstm pgucc lstm
+  lstm:
+    build:
+      context: .
+      dockerfile: docker/lstm.Dockerfile
+    profiles: [train]
+    user: "1000:1000"
+    environment:
+      - PGUCC_DATOS=/opt/pgucc/datos
+      - PGUCC_PROTOCOLO=/opt/pgucc/config/modelado.yaml
+      - PGUCC_DECISIONES=/opt/pgucc/config/decisiones_modelado.yaml
+    volumes:
+      - ./:/opt/pgucc:ro
+      - ./datos:/opt/pgucc/datos

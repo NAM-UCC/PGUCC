@@ -19,6 +19,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc finalizar [--vista V]       reentrena el modelo elegido con todo el entrenamiento y lo guarda
     pgucc verificar-modelo [--vista V]   carga cada modelo final y comprueba sus predicciones
     pgucc evaluar-final [--vista V]   evaluación ÚNICA en el lote de prueba
+    pgucc lstm [--vista V] [--ventanas N]   experimento LSTM con los mismos pliegues (contenedor lstm)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -602,6 +603,66 @@ def _imprimir_final(r):
             x["session_id"][:10], x["host"], x["attack_type"], x["dur_s"], x["rx_pps_mediano"]))
 
 
+def _lstm(args):
+    """LSTM con los mismos pliegues y métricas; puesto frente a los modelos de sklearn."""
+    import json
+    import os
+
+    import pandas as pd
+
+    from pgucc.lstm import evaluacion as LE
+    from pgucc.lstm import red as R
+    from pgucc.modelado import datos, errores, evaluacion
+    from pgucc.nucleo import protocolo as PR
+    from pgucc.nucleo import seleccion
+    pr = composicion.protocolo(args.protocolo)
+    base = os.path.join(composicion.carpeta_modelos(pr.dataset), "anidado")
+    destino = os.path.join(composicion.carpeta_modelos(pr.dataset), "lstm")
+    os.makedirs(destino, exist_ok=True)
+    config = dict(R.CONFIG, epocas=args.epocas)
+    for v in args.vista or pr.vistas:
+        with open(os.path.join(base, v + ".json")) as f:
+            doc = json.load(f)
+        df = datos.cargar_vista(composicion.carpeta_dataset(pr.dataset), v, pr.lote_entrenamiento)
+        print("== {}: LSTM sobre secuencias de {} ventanas ({} s), {} épocas".format(
+            v, args.ventanas, 2 * args.ventanas, config["epocas"]), flush=True)
+        r, p = LE.evaluar(df, pr, n=args.ventanas, config=config, log=lambda m: print(m, flush=True))
+        # Eventos y falsas alarmas por hora, igual que en `pgucc errores`.
+        oof = pd.read_csv(os.path.join(base, v + "_oof.csv.gz"))
+        oof["LSTM"] = p
+        t = errores.unir(oof, df)
+        umbrales = {s: m["umbral"] for s, m in doc["modelos"].items()}
+        umbrales["LSTM"] = r["umbral"]
+        ev = errores.resumen_modelos(t, umbrales)
+        todos = dict(doc["modelos"], LSTM=r)
+        g = seleccion.elegir({s: {"peor": m["peor_pliegue"], "fp_victima": m["fp_victima"],
+                                  "ms": m.get("t_predecir_ms_por_1000", 0.0)}
+                              for s, m in todos.items()})
+        puesto = g["orden"].index("LSTM") + 1
+        elegido = PR.elegido(v, doc["seleccion"]["ganador"], composicion.decisiones())
+        filas = []
+        for s in g["orden"]:
+            m = todos[s]
+            filas.append({"modelo": s, "peor pliegue": m["peor_pliegue"], "PR-AUC": m["pr_auc"],
+                          "recall": m["en_umbral"]["recall"], "precisión": m["en_umbral"]["precision"],
+                          "FP víctima": m["fp_victima"],
+                          "ataques": "{}/{}".format(int(ev.loc[s, "detectados"]), int(ev.loc[s, "eventos"])),
+                          "FA/h": ev.loc[s, "episodios_fp_por_hora"]})
+        print(pd.DataFrame(filas).set_index("modelo").to_string(float_format=lambda x: "{:.3f}".format(x)))
+        print("   LSTM queda en el puesto {} de {} por la regla (elegido hoy: {}){}".format(
+            puesto, len(g["orden"]), elegido,
+            "  -> 3.º o mejor: se revisa según el plan" if puesto <= 3 else ""), flush=True)
+        r.update(puesto=puesto, de=len(g["orden"]), orden=g["orden"], elegido=elegido,
+                 eventos=ev.loc["LSTM"].to_dict())
+        with open(os.path.join(destino, v + ".json"), "w") as f:
+            json.dump(r, f, indent=1, ensure_ascii=False, default=float)
+        pd.DataFrame({"session_id": df["session_id"], "t_rel": df["t_rel"], "label": df["label"],
+                      "LSTM": p}).to_csv(os.path.join(destino, v + "_oof.csv.gz"), index=False,
+                                         compression="gzip")
+    print("guardado en " + destino)
+    return 0
+
+
 def _graficos(args):
     import os
 
@@ -781,6 +842,13 @@ def parser():
     ef.add_argument("--repetir", metavar="MOTIVO", help="repetir una evaluación ya hecha (queda registrado)")
     ef.add_argument("--protocolo")
     ef.set_defaults(func=_evaluar_final)
+
+    ls = sub.add_parser("lstm", help="experimento LSTM (contenedor lstm)")
+    ls.add_argument("--vista", action="append")
+    ls.add_argument("--ventanas", type=int, default=8, help="largo de la secuencia (ventanas de 2 s)")
+    ls.add_argument("--epocas", type=int, default=12)
+    ls.add_argument("--protocolo")
+    ls.set_defaults(func=_lstm)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")

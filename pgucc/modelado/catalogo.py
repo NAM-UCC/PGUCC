@@ -25,7 +25,10 @@ from collections import OrderedDict
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.experimental import enable_hist_gradient_boosting  # noqa: F401 (necesario en 0.24)
+import sklearn
+
+if sklearn.__version__.startswith("0."):    # en 0.24 HistGB es experimental (el contenedor lstm usa 1.x)
+    from sklearn.experimental import enable_hist_gradient_boosting  # noqa: F401
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score

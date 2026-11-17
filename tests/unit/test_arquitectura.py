@@ -30,6 +30,13 @@ def _modulos(carpeta):
 
 
 class TestCapas(unittest.TestCase):
+    def test_torch_solo_en_lstm(self):
+        # PyTorch no existe en el trainer ni en el controller: solo pgucc/lstm puede usarlo.
+        for carpeta in ("nucleo", "modelado", "casos", "adaptadores", "ryu_apps"):
+            for ruta in _modulos(os.path.join(PAQ, carpeta)):
+                for mod in _imports(ruta):
+                    self.assertNotEqual(mod.split(".")[0], "torch", ruta)
+
     def test_nucleo_solo_stdlib_y_nucleo(self):
         for ruta in _modulos(os.path.join(PAQ, "nucleo")):
             for mod in _imports(ruta):
@@ -46,7 +53,7 @@ class TestCapas(unittest.TestCase):
                                  "{} importa {}".format(os.path.basename(ruta), mod))
 
     def test_modelado_no_conoce_la_red(self):
-        for ruta in _modulos(os.path.join(PAQ, "modelado")):
+        for ruta in list(_modulos(os.path.join(PAQ, "modelado"))) + list(_modulos(os.path.join(PAQ, "lstm"))):
             for mod in _imports(ruta):
                 self.assertFalse(mod.startswith(("pgucc.adaptadores", "pgucc.casos"))
                                  or mod.split(".")[0] in ("mininet", "ryu", "yaml", "dpkt"),

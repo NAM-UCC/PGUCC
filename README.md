@@ -8,7 +8,7 @@ Sistemas, UCC Cali.
 Guía paso a paso con todos los comandos: [`GUIA.md`](GUIA.md).
 
 Se construye por partes. Parte 1 (datos): [`docs/PLAN_PARTE1.md`](docs/PLAN_PARTE1.md), terminada.
-Parte 2 (modelos): [`docs/PLAN_PARTE2.md`](docs/PLAN_PARTE2.md), en construcción.
+Parte 2 (modelos): [`docs/PLAN_PARTE2.md`](docs/PLAN_PARTE2.md), construida.
 Arquitectura: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 Formato de los datos: [`docs/CONTRATO_DATOS.md`](docs/CONTRATO_DATOS.md).
 
@@ -57,6 +57,7 @@ docker compose exec mininet python3 -m unittest tests.integracion.test_validacio
 ./lab verificar-controlador            # los modelos cargan y predicen igual en el controller
 ./lab trainer pgucc evaluar-final      # evaluación ÚNICA en el lote de prueba
 ./lab informe                          # informe HTML con todas las tablas y gráficos
+./lab lstm pgucc lstm                  # experimento LSTM (contenedor aparte con PyTorch)
 ./lab jupyter-down
 ```
 
@@ -88,4 +89,4 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 2.4 Autenticidad (anti-fuga) + robustez (bootstrap por sesión, Wilcoxon) | ✅ |
 | 2.5 Análisis de errores + métricas por evento + gráficos (notebook 02) | ✅ |
 | 2.6 Modelos finales (cargan en el controller) + evaluación única en prueba | ✅ |
-| 2.7 LSTM (experimento aparte) | ⏳ |
+| 2.7 LSTM (experimento aparte; 1.ª en D4) | ✅ |
