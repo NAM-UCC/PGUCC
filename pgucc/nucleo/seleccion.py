@@ -58,3 +58,26 @@ def mejor_combinacion(puntajes: List[Sequence[float]], tolerancia: float = TOLER
     cerca = [i for i, v in enumerate(peores) if tope - v < tolerancia]
     medias = {i: sum(puntajes[i]) / len(puntajes[i]) for i in cerca}
     return max(cerca, key=lambda i: (medias[i], -i))
+
+
+def elegir_d4(candidatos: Dict[str, dict], conservador: str) -> dict:
+    """Regla fijada por el usuario el 2026-11-17, ANTES de ver el lote de ajuste
+    (docs/PLAN_PARTE3.md §1): gana el candidato con MENOS bloqueos sobre hosts
+    legítimos, siempre que bloquee AL MENOS tantos ataques como el otro. Si
+    ninguno domina (uno bloquea más ataques pero también más legítimos, o
+    empatan en todo), gana el `conservador` (KNN).
+
+    candidatos: {nombre: {"ataques_bloqueados": int, "bloqueos_legitimos": int}}."""
+    if len(candidatos) != 2 or conservador not in candidatos:
+        raise ValueError("hacen falta exactamente dos candidatos, uno de ellos el conservador")
+    a, b = sorted(candidatos)
+
+    def domina(x, y):
+        cx, cy = candidatos[x], candidatos[y]
+        return (cx["bloqueos_legitimos"] < cy["bloqueos_legitimos"]
+                and cx["ataques_bloqueados"] >= cy["ataques_bloqueados"])
+    if domina(a, b):
+        return {"ganador": a, "motivo": "menos bloqueos sobre legítimos sin bloquear menos ataques"}
+    if domina(b, a):
+        return {"ganador": b, "motivo": "menos bloqueos sobre legítimos sin bloquear menos ataques"}
+    return {"ganador": conservador, "motivo": "ninguno domina: gana el conservador"}

@@ -43,5 +43,27 @@ class TestMejorCombinacion(unittest.TestCase):
         self.assertEqual(S.mejor_combinacion([[0.9, 0.9], [0.9, 0.9]]), 0)
 
 
+class TestElegirD4(unittest.TestCase):
+    def c(self, at, leg):
+        return {"ataques_bloqueados": at, "bloqueos_legitimos": leg}
+
+    def test_domina_el_de_menos_legitimos(self):
+        r = S.elegir_d4({"LSTM": self.c(10, 3), "KNN": self.c(10, 0)}, "KNN")
+        self.assertEqual(r["ganador"], "KNN")
+        r = S.elegir_d4({"LSTM": self.c(10, 0), "KNN": self.c(10, 2)}, "KNN")
+        self.assertEqual(r["ganador"], "LSTM")
+
+    def test_no_puede_bloquear_menos_ataques(self):
+        r = S.elegir_d4({"LSTM": self.c(10, 1), "KNN": self.c(8, 0)}, "KNN")
+        self.assertEqual((r["ganador"], r["motivo"]), ("KNN", "ninguno domina: gana el conservador"))
+
+    def test_empate_gana_el_conservador(self):
+        self.assertEqual(S.elegir_d4({"LSTM": self.c(5, 0), "KNN": self.c(5, 0)}, "KNN")["ganador"], "KNN")
+
+    def test_errores(self):
+        with self.assertRaises(ValueError):
+            S.elegir_d4({"LSTM": self.c(1, 0)}, "KNN")
+
+
 if __name__ == "__main__":
     unittest.main()
