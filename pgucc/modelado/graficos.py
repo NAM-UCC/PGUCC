@@ -71,6 +71,9 @@ class Resultados:
     def autenticidad(self, v):
         return _leer(os.path.join(self.c, "autenticidad", v + ".json"))
 
+    def errores(self, v):
+        return _leer(os.path.join(self.c, "anidado", "errores", v + ".json"))
+
     def ganador(self, v):
         return self.anidado(v)["seleccion"]["ganador"]
 
@@ -304,6 +307,81 @@ def extrapolacion_d3(res, carpeta_dataset, lote="entrenamiento"):
     return fig
 
 
+def eventos(res):
+    """% de ataques (eventos) detectados por modelo, con los episodios de falsa
+    alarma por hora de puerto escritos al lado."""
+    fig, ejes = _rejilla_2x2(7.5)
+    for v, ax in ejes.items():
+        e = res.errores(v)
+        g = res.ganador(v)
+        filas = sorted(e["todos_los_modelos"], key=lambda r: (r["frac_detectados"] or 0, -r["episodios_fp_por_hora"]))
+        for i, r in enumerate(filas):
+            m = r["modelo"]
+            x = 100 * (r["frac_detectados"] or 0)
+            c = _color(m, g)
+            ax.plot([0, x], [i, i], color=c, lw=2, solid_capstyle="round")
+            ax.plot(x, i, "o", color=c, ms=8, mec=FONDO, mew=2)
+            ax.text(103, i, "{:.1f}/h".format(r["episodios_fp_por_hora"]), va="center", fontsize=8,
+                    color=TINTA_2)
+        ax.set_yticks(range(len(filas)))
+        ax.set_yticklabels([r["modelo"] for r in filas])
+        for t in ax.get_yticklabels():
+            if t.get_text() == g:
+                t.set_color(GANADOR)
+                t.set_fontweight("bold")
+        ax.set_xlim(0, 118)
+        ax.set_xticks([0, 25, 50, 75, 100])
+        ax.text(103, len(filas) - 0.3, "FA/h", fontsize=7, color=TINTA_2)
+        ax.set_title("{}  —  {} ataques".format(TITULOS[v], e["eventos"]["eventos"]), loc="left")
+        ax.grid(axis="y", visible=False)
+    for v in ("D3", "D4"):
+        ejes[v].set_xlabel("% de ataques detectados (al menos una ventana en alarma)")
+    fig.suptitle("Detección por ataque. A la derecha: episodios de falsa alarma por hora de puerto",
+                 fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
+def errores_ganador(res):
+    """Del ganador de cada vista: recall por tipo de ataque y falsas alarmas por rol."""
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.2))
+    filas_t, filas_r = [], []
+    for v in VISTAS:
+        e = res.errores(v)
+        for t in e["por_tipo"]:
+            filas_t.append(("{} · {}".format(v, t["tipo"]), 100 * t["frac_detectados"], 100 * t["recall_ventanas"]))
+        for r in e["fp_por_rol"]:
+            if r["fp"]:
+                filas_r.append(("{} · {}".format(v, {"victim": "víctima", "attacker": "atacante en reposo",
+                                                    "legit": "legítimo", "idle": "ocioso"}[r["role"]]),
+                                r["fp"]))
+    y = range(len(filas_t))[::-1]
+    a1.barh(list(y), [f[1] for f in filas_t], color=GANADOR, height=0.4, label="ataques detectados",
+            edgecolor=FONDO, linewidth=1)
+    a1.barh([i - 0.4 for i in y], [f[2] for f in filas_t], color=OTRO, height=0.4,
+            label="ventanas detectadas", edgecolor=FONDO, linewidth=1)
+    a1.set_yticks([i - 0.2 for i in y])
+    a1.set_yticklabels([f[0] for f in filas_t])
+    a1.set_xlim(0, 105)
+    a1.set_xlabel("%")
+    a1.set_title("Ganadores: detección por tipo de ataque", loc="left")
+    a1.legend(loc="upper center", bbox_to_anchor=(0.45, -0.14), ncol=2)
+    a1.grid(axis="y", visible=False)
+    y2 = range(len(filas_r))[::-1]
+    a2.barh(list(y2), [f[1] for f in filas_r], color=GANADOR, height=0.6, edgecolor=FONDO, linewidth=2)
+    for i, f in zip(y2, filas_r):
+        a2.text(f[1] + 1, i, str(f[1]), va="center", fontsize=8, color=TINTA)
+    a2.set_yticks(list(y2))
+    a2.set_yticklabels([f[0] for f in filas_r])
+    a2.set_xlabel("ventanas normales en alarma")
+    a2.set_title("Ganadores: ¿sobre quién caen las falsas alarmas?", loc="left")
+    a2.grid(axis="y", visible=False)
+    fig.suptitle("Análisis de errores de los ganadores (ninguna falsa alarma sobre tráfico legítimo ni flash crowd)",
+                 fontweight="bold", color=TINTA)
+    fig.tight_layout()
+    return fig
+
+
 def exportar_todo(res, carpeta_dataset, destino, tope_fpr=0.01):
     """Guarda todos los gráficos como PNG (150 ppp) en `destino`. Devuelve las rutas."""
     os.makedirs(destino, exist_ok=True)
@@ -315,6 +393,9 @@ def exportar_todo(res, carpeta_dataset, destino, tope_fpr=0.01):
         "05_falsas_alarmas_victima": lambda: victima(res),
         "06_extrapolacion_d3": lambda: extrapolacion_d3(res, carpeta_dataset),
     }
+    if os.path.isdir(os.path.join(res.c, "anidado", "errores")):
+        figuras["07_deteccion_por_ataque"] = lambda: eventos(res)
+        figuras["08_errores_ganadores"] = lambda: errores_ganador(res)
     rutas = []
     for nombre, f in figuras.items():
         fig = f()

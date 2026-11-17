@@ -518,11 +518,36 @@ pliegue. Para cada modelo muestra:
 La línea final enumera los modelos indistinguibles del ganador. Resultados en
 `datos/modelos/dataset-v1/anidado/robustez/<vista>.json`.
 
+### 10.11 Análisis de errores y detección por ataque
+
+```bash
+./lab trainer pgucc errores                     # ganador de cada vista (~30 s)
+./lab trainer pgucc errores --vista D1 --modelo HGB   # otro modelo
+```
+Usa los puntajes del modo anidado con el umbral de operación de cada modelo.
+Por vista, muestra:
+
+- **Ataques detectados:** un *ataque* (evento) es una racha de ventanas de
+  ataque del mismo host. Cuenta como detectado si alguna de sus ventanas queda
+  en alarma. Es lo que importa para defender, más que el recall por ventana.
+- **Latencia:** segundos desde la primera ventana completa de ataque hasta la
+  primera alarma. Sale 0 s porque la ventana de transición no está en el
+  dataset: la real es de hasta 2–4 s y se mide en vivo en la Parte 3.
+- **Falsas alarmas por hora de puerto**, contadas como ventanas y como
+  *episodios* (rachas seguidas). El defensor bloquearía una vez por episodio.
+- **Por tipo de ataque y por tasa** del atacante: qué se escapa.
+- **Falsas alarmas por rol** (víctima, legítimo, ocioso, atacante en reposo) y
+  **por tipo de tráfico** (http, iperf, ping, flash crowd).
+- **Ataques no detectados**, uno por uno.
+- **Todos los modelos:** la misma métrica de eventos para comparar.
+
+Resultados en `datos/modelos/dataset-v1/anidado/errores/<vista>.json`.
+
 ### 10.10 Gráficos de resultados
 
 **En Jupyter:** `./lab jupyter`, abrir `notebooks/02_resultados.ipynb` y
 *Run → Run All Cells*. Solo lee los resultados de `entrenar`, `autenticidad`
-y `robustez`, así que tarda segundos. Muestra la tabla de ganadores y seis
+y `robustez`, así que tarda segundos. Muestra la tabla de ganadores y ocho
 gráficos, cada uno con su explicación:
 
 1. **Comparación de modelos**: PR-AUC global y del peor pliegue por modelo.
@@ -534,6 +559,10 @@ gráficos, cada uno con su explicación:
    etiquetas desplazadas y línea base).
 5. **Falsas alarmas sobre la víctima** por modelo.
 6. **Extrapolación en D3**: por qué los árboles fallan con la sesión más lenta.
+7. **Detección por ataque** de cada modelo, con los episodios de falsa alarma
+   por hora (requiere `pgucc errores`).
+8. **Errores de los ganadores**: detección por tipo de ataque y sobre quién
+   caen las falsas alarmas.
 
 Colores: azul = ganador, naranja = línea base, gris = otros modelos.
 
@@ -541,9 +570,10 @@ Colores: azul = ganador, naranja = línea base, gris = otros modelos.
 ```bash
 ./lab trainer pgucc graficos
 ```
-Guarda los mismos seis gráficos en PNG (150 ppp) en
+Guarda los mismos gráficos en PNG (150 ppp) en
 `datos/modelos/dataset-v1/graficos/`, con nombres `01_comparacion_modelos.png`
-… `06_extrapolacion_d3.png`.
+… `08_errores_ganadores.png`. El 7 y el 8 aparecen después de correr
+`pgucc errores`.
 
 ### 10.8 Experimentos con menos features
 
@@ -572,5 +602,7 @@ del 2026-11-17 no mejoró en general (detalle en `docs/PLAN_PARTE2.md`, §4.1).
    `datos/modelos/dataset-v1/anidado/seleccion.json` con las 4 vistas.
 7. `./lab trainer pgucc robustez`: en cada vista, la fila `BASE` sin `≈`. El
    ganador le gana a la línea base con un intervalo que no cruza el 0.
-8. `./lab trainer pgucc graficos`: seis PNG en `datos/modelos/dataset-v1/graficos/`.
+8. `./lab trainer pgucc errores`: por vista, ataques detectados, falsas
+   alarmas por hora y por rol. Ninguna falsa alarma sobre tráfico legítimo.
+9. `./lab trainer pgucc graficos`: ocho PNG en `datos/modelos/dataset-v1/graficos/`.
    En Jupyter, `02_resultados` se ejecuta completo sin errores.

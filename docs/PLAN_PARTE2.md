@@ -1,7 +1,7 @@
 # Parte 2: entrenamiento, validación y elección de los modelos
 
 > Estado: **aprobado** (2026-11-17), en construcción. Las decisiones de la sección 1
-> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2, 2.3, 2.4.
+> las tomó el usuario el 2026-11-17. Hecho: 2.1, 2.2, 2.3, 2.4, 2.5.
 
 ## 0. Qué entrega la Parte 2
 
@@ -65,7 +65,8 @@ Se mantienen las reglas de la Parte 1. Lo nuevo:
 | `modelado/evaluacion.py` | modelado | Validación anidada → predicciones fuera de pliegue por modelo | sklearn, pandas, `nucleo` |
 | `nucleo/umbral.py` | núcleo | Umbral con FPR ≤ 1 %, matriz de confusión y PR-AUC en biblioteca estándar (el defensor aplicará la misma regla; la PR-AUC coincide con la de sklearn) | biblioteca estándar |
 | `modelado/autenticidad.py` | modelado | Modelo solo con metadatos y etiquetas barajadas | sklearn |
-| `modelado/errores.py` | modelado | Desglose de errores por tipo, `pps_real`, rol (víctima), flash crowd | pandas |
+| `modelado/errores.py` | modelado | Desglose de errores por tipo, tasa del atacante (rx_pps), rol (víctima), tipo de tráfico (flash crowd) | pandas |
+| `nucleo/eventos.py` | núcleo | Ventanas → eventos (ataques): % detectados, latencia, episodios de falsa alarma por hora | biblioteca estándar |
 | `modelado/artefactos.py` | modelado | Guardar y cargar `modelo.joblib` + `modelo.json` | joblib |
 | `cli.py` | entrada | `pgucc entrenar`, `pgucc evaluar-final` | `composicion` |
 | `notebooks/01_datos_y_pliegues.ipynb`, `02_resultados.ipynb` | presentación | Exploración, tablas y gráficos (02 adelantado del 2.6 a pedido del usuario). **No tienen lógica propia** | `pgucc.modelado` |
@@ -193,6 +194,25 @@ A tener en cuenta para el 2.4:
   (2026-11-17): se mantiene la regla acordada**, para no ajustarla después de
   ver los resultados. Se documenta que en D1 DT y HGB son estadísticamente
   equivalentes. El problema de la víctima lo resuelve el defensor (Parte 3).
+
+## 4.4 Resultado del 2.5 (errores y eventos, 2026-11-17)
+
+| Vista | Ganador | Ataques detectados | Episodios de falsa alarma por hora de puerto | Sobre quién caen las falsas alarmas |
+|---|---|---|---|---|
+| D1 | DT | 49/54 (91 %) | 0,44 | 113 ventanas, todas sobre la víctima |
+| D2 | MLP | 43/43 (100 %) | 0,12 | 54 ventanas, todas sobre la víctima |
+| D3 | LR | 27/27 (100 %) | 0 | ninguna |
+| D4 | KNN | 26/26 (100 %) | 1,71 | 36 sobre atacantes en reposo y 7 sobre la víctima |
+
+- **Ningún ganador da falsas alarmas sobre tráfico legítimo ni sobre el flash
+  crowd.** Todas caen sobre la víctima o sobre atacantes que acaban de parar.
+- **D1:** DT no detecta los 4 atacantes simultáneos de synack_flood de la
+  sesión 001 (~1650 pps cada uno) ni un ack_flood lento (378 pps) de la 025. Con
+  la misma métrica, HGB detecta 98 % con 0,28 episodios/h y RF detecta 100 %
+  con 2,35 episodios/h.
+- **Latencia 0 s en todos:** la primera ventana completa de ataque ya dispara.
+  Es una cota inferior, porque la ventana de transición no está en el dataset.
+  La latencia real (2–4 s) se mide en la Parte 3.
 
 ## 5. Incrementos (cada uno termina probado y con commit, y actualiza GUIA.md)
 

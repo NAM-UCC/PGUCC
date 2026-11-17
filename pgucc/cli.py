@@ -15,6 +15,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc autenticidad [--vista V] [--modelo M] [-n N]   pruebas anti-fuga (trainer)
     pgucc robustez [--vista V] [-n N]  intervalos por bootstrap de sesiones + Wilcoxon (trainer)
     pgucc graficos                    PNG de los resultados de la Parte 2 (trainer)
+    pgucc errores [--vista V] [--modelo M]  análisis de errores y métricas por evento (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -407,6 +408,69 @@ def _robustez(args):
     return 0
 
 
+def _errores(args):
+    """Análisis de errores y métricas por evento sobre el modo anidado."""
+    import json
+    import os
+
+    import pandas as pd
+
+    from pgucc.modelado import datos, errores
+    pr = composicion.protocolo(args.protocolo)
+    base = os.path.join(composicion.carpeta_modelos(pr.dataset), "anidado")
+    destino = os.path.join(base, "errores")
+    os.makedirs(destino, exist_ok=True)
+    pd.set_option("display.width", 200)
+    f3 = lambda x: "{:.3f}".format(x)  # noqa: E731
+    for v in args.vista or pr.vistas:
+        with open(os.path.join(base, v + ".json")) as f:
+            doc = json.load(f)
+        oof = pd.read_csv(os.path.join(base, v + "_oof.csv.gz"))
+        df = datos.cargar_vista(composicion.carpeta_dataset(pr.dataset), v, pr.lote_entrenamiento)
+        t = errores.unir(oof, df)
+        m = args.modelo or doc["seleccion"]["ganador"]
+        a = errores.analizar(t, m, doc["modelos"][m]["umbral"])
+        e, fa = a["eventos"], a["falsas_alarmas"]
+        print("== {} · {}{}: {}/{} ataques detectados ({:.0%}); latencia mediana {} s, p90 {} s, "
+              "máx {} s".format(v, m, " (ganador)" if m == doc["seleccion"]["ganador"] else "",
+                                e["detectados"], e["eventos"], e["frac_detectados"] or 0,
+                                e["latencia_mediana_s"], e["latencia_p90_s"], e["latencia_max_s"]))
+        print("   falsas alarmas: {} ventanas en {} episodios sobre {:.1f} h de puerto "
+              "→ {:.1f} episodios/h ({:.2f} por puerto cada 5 min de sesión)".format(
+                  fa["ventanas_fp"], fa["episodios_fp"], fa["horas_puerto"],
+                  fa["episodios_fp_por_hora"], fa["episodios_fp_por_hora"] / 12))
+        print("   por tipo de ataque:")
+        print(pd.DataFrame(a["por_tipo"]).set_index("tipo")[
+            ["ventanas", "recall_ventanas", "eventos", "frac_detectados", "latencia_mediana_s",
+             "latencia_max_s"]].to_string(float_format=f3))
+        print("   por tasa del atacante (rx_pps mediano del evento):")
+        print(pd.DataFrame(a["por_tasa"]).set_index("tramo_pps")[
+            ["eventos", "frac_detectados", "latencia_mediana_s", "latencia_max_s"]].to_string(
+                float_format=f3))
+        print("   falsas alarmas por rol:")
+        print(pd.DataFrame(a["fp_por_rol"]).set_index("role").to_string(float_format=f3))
+        print("   falsas alarmas por tipo de tráfico:")
+        print(pd.DataFrame(a["fp_por_trafico"]).set_index("traffic_type").to_string(float_format=f3))
+        if a["no_detectados"]:
+            print("   ataques NO detectados:")
+            for x in a["no_detectados"]:
+                print("     {} {} {} {:.0f} s, {:.0f} pps".format(x["session_id"][:17], x["host"],
+                                                                x["attack_type"], x["dur_s"],
+                                                                x["rx_pps_mediano"]))
+        umbrales = {s: r["umbral"] for s, r in doc["modelos"].items()}
+        rm = errores.resumen_modelos(t, umbrales)
+        a["todos_los_modelos"] = rm.reset_index().to_dict("records")
+        print("   todos los modelos (eventos):")
+        print(rm[["eventos", "frac_detectados", "latencia_mediana_s", "latencia_p90_s",
+                  "latencia_max_s", "episodios_fp_por_hora"]].sort_values(
+                      "frac_detectados", ascending=False).to_string(float_format=f3))
+        nombre = v if not args.modelo else "{}_{}".format(v, m)
+        with open(os.path.join(destino, nombre + ".json"), "w") as f:
+            json.dump(a, f, indent=1, ensure_ascii=False, default=str)
+    print("guardado en " + destino)
+    return 0
+
+
 def _graficos(args):
     import os
 
@@ -563,6 +627,12 @@ def parser():
     rb.add_argument("-n", type=int, default=2000, help="re-muestreos de sesiones")
     rb.add_argument("--protocolo")
     rb.set_defaults(func=_robustez)
+
+    er = sub.add_parser("errores", help="análisis de errores y métricas por evento (trainer)")
+    er.add_argument("--vista", action="append")
+    er.add_argument("--modelo", help="por defecto, el ganador de cada vista")
+    er.add_argument("--protocolo")
+    er.set_defaults(func=_errores)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")
