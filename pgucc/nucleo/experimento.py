@@ -6,7 +6,7 @@ un adaptador. Lanza `ErrorExperimento` con un mensaje claro ante cualquier
 problema, antes de tocar la red.
 """
 
-from typing import Dict, NamedTuple, Tuple
+from typing import Optional, Dict, NamedTuple, Tuple
 
 from pgucc.nucleo import catalogo
 
@@ -24,6 +24,7 @@ class Lote(NamedTuple):
     semilla: int
     n_sesiones: int
     min_sesiones_por_tipo: int
+    defensa: Optional[str] = None  # Parte 3: 'observar' | 'bloquear' (defensor activo)
 
 
 class Legitimo(NamedTuple):
@@ -80,7 +81,7 @@ def desde_dict(d: dict, sha256: str = "") -> Experimento:
         lotes = {}
         for nombre, l in d["lotes"].items():
             lotes[nombre] = Lote(nombre, l["rol"], int(l["semilla"]), int(l["n_sesiones"]),
-                                 int(l["min_sesiones_por_tipo"]))
+                                 int(l["min_sesiones_por_tipo"]), l.get("defensa"))
         exp = Experimento(
             sha256=sha256,
             duracion_s=int(d["duracion_s"]),
@@ -172,6 +173,8 @@ def _validar(e: Experimento):
             raise ErrorExperimento("lote {}: n_sesiones >= 1".format(l.nombre))
         if l.min_sesiones_por_tipo < 0:
             raise ErrorExperimento("lote {}: min_sesiones_por_tipo >= 0".format(l.nombre))
+        if l.defensa not in (None, "observar", "bloquear"):
+            raise ErrorExperimento("lote {}: defensa debe ser observar o bloquear".format(l.nombre))
     if roles.count("prueba") > 1 or roles.count("entrenamiento") > 1:
         raise ErrorExperimento("como mucho un lote de entrenamiento y uno de prueba")
 

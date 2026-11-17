@@ -84,8 +84,13 @@ def _planear(args):
                 with open(os.path.join(carpeta, p.plan_id + ".json"), "w") as f:
                     json.dump(dict(p.a_dict(), huella=h), f, indent=2)
             print("   planes guardados en " + carpeta)
+    for ruta in args.contra or []:
+        otro = composicion.experimento(ruta)
+        for nombre in otro.lotes:
+            huellas["{}:{}".format(ruta, nombre)] = [huella.huella(p) for p in plan.plan_lote(otro, topo, nombre)]
     cruzadas = huella.compartidas(huellas)
-    print("huellas compartidas entre lotes: {}".format(len(cruzadas)))
+    print("huellas compartidas entre lotes{}: {}".format(
+        " (incluidos los de {})".format(", ".join(args.contra)) if args.contra else "", len(cruzadas)))
     return 1 if cruzadas else 0
 
 
@@ -179,9 +184,11 @@ def _generar(args):
     t0 = __import__("time").time()
     for n in nombres:
         ps = planes[n][:limites[n]] if n in limites else planes[n]
-        print("== lote {}: {} sesiones de {} s".format(n, len(ps), exp.duracion_s), flush=True)
+        print("== lote {}: {} sesiones de {} s{}".format(
+            n, len(ps), exp.duracion_s,
+            ", defensa " + exp.lotes[n].defensa if exp.lotes[n].defensa else ""), flush=True)
         d = L.generar_lote(ps, exp.lotes[n], exp.sha256, repo,
-                           lambda p, n=n: _correr(n, p, exp, topo),
+                           lambda p, n=n: _correr(n, p, exp, topo, defensa=exp.lotes[n].defensa),
                            reintentos=args.reintentos,
                            log=lambda m: print(m, flush=True))
         print("== lote {}: {}/{} hechos".format(n, d["hechos"], d["n_planes"]), flush=True)
@@ -229,7 +236,8 @@ def _lotes(args):
         infos = repo.infos(n)
         ps = plan.plan_lote(exp, topo, n)
         hechos = [p.plan_id for p in ps
-                  if hecho([i for i in infos if i.get("plan_id") == p.plan_id], exp.sha256)]
+                  if hecho([i for i in infos if i.get("plan_id") == p.plan_id], exp.sha256,
+                           "defensa" if exp.lotes[n].defensa else "automatico")]
         malas = [i for i in infos if i.get("validacion") != "ok"]
         print("== {}: {}/{} planes hechos, {} sesiones en disco ({} no válidas)".format(
             n, len(hechos), len(ps), len(infos), len(malas)))
@@ -1062,6 +1070,8 @@ def parser():
     pl.add_argument("--topologia")
     pl.add_argument("--lote", help="solo este lote")
     pl.add_argument("--guardar", metavar="DIR", help="escribir cada plan como JSON en DIR/<lote>/")
+    pl.add_argument("--contra", action="append", metavar="CONFIG",
+                    help="comprobar también que no se repiten planes de otro experimento")
     pl.set_defaults(func=_planear)
 
     se = sub.add_parser("sesion", help="correr una sesión de un lote")

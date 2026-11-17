@@ -23,20 +23,22 @@ from pgucc.nucleo.huella import huella
 MIN_LIBRE_GB = 2.0
 
 
-def hecho(infos_plan: List[dict], experimento_sha256: str) -> bool:
-    return any(i.get("validacion") == "ok" and i.get("origen") == "automatico"
+def hecho(infos_plan: List[dict], experimento_sha256: str, origen: str = "automatico") -> bool:
+    """`origen` = "defensa" en los lotes con el defensor activo (Parte 3)."""
+    return any(i.get("validacion") == "ok" and i.get("origen") == origen
                and i.get("experimento_sha256") == experimento_sha256 for i in infos_plan)
 
 
 def generar_lote(planes, lote, experimento_sha256, repo, correr: Callable,
                  reintentos: int = 1, log: Callable[[str], None] = print,
                  min_libre_gb: float = MIN_LIBRE_GB) -> dict:
+    origen = "defensa" if getattr(lote, "defensa", None) else "automatico"
     """`planes`: los del lote (ya recortados a un límite si se pidió).
     `lote`: experimento.Lote. Devuelve el contenido de lote.json."""
     try:
         for n, p in enumerate(planes, 1):
             previas = [i for i in repo.infos(lote.nombre) if i.get("plan_id") == p.plan_id]
-            if hecho(previas, experimento_sha256):
+            if hecho(previas, experimento_sha256, origen):
                 log("[{}/{}] {} ya está hecho, se salta".format(n, len(planes), p.plan_id))
                 continue
             for intento in range(1, reintentos + 2):
@@ -64,7 +66,8 @@ def _escribir(repo, planes, lote, experimento_sha256):
                       key=lambda i: i.get("inicio_ts", 0))
         sesiones.append({
             "plan_id": p.plan_id, "huella": huella(p),
-            "hecho": hecho(mias, experimento_sha256),
+            "hecho": hecho(mias, experimento_sha256,
+                           "defensa" if getattr(lote, "defensa", None) else "automatico"),
             "intentos": [{"session_id": i["session_id"], "estado": i.get("estado"),
                           "validacion": i.get("validacion"), "lag_max_s": i.get("lag_max_s")}
                          for i in mias],

@@ -1,0 +1,53 @@
+# Experimento de la Parte 3 (defensor). Mismo generador que la Parte 1
+# (config/experimento.yaml), con dos cambios: semillas NUEVAS y ataques MÁS
+# LENTOS (el punto débil encontrado en la Parte 2). Archivo aparte para no
+# cambiar el sha256 del experimento de la Parte 1.
+# El tráfico nunca sale de 10.1.1.0/24; los hosts salen de red/topologia_12.yaml.
+
+duracion_s: 300            # por sesión
+calentamiento_s: 15        # sin ataques al principio
+margen_final_s: 5          # sin ataques al final
+prob_sin_ataque: 0.10      # ~10 % de sesiones sin ningún ataque
+
+# Ataques: 2–3 por sesión, uno por franja, SIN solaparse (decisión 2026-11-16).
+ataques_por_sesion: [2, 3]
+ataque_dur_s: [30, 75]
+separacion_min_s: 5
+tipos_ataque:              # vista entre paréntesis
+  - syn_flood              # D1
+  - ack_flood              # D1
+  - synack_flood           # D1
+  - udp_flood              # D2
+  - icmp_flood             # D2
+  - syn_flood_spoofed      # D3
+  - syn_low_rate           # D4
+tasa_pps: [100, 3000]      # Parte 1: [200, 3000]. Floods más lentos (hping3 entrega menos)
+tasa_baja_pps: [5, 50]     # Parte 1: [10, 50]. syn_low_rate más suave
+
+legitimo:
+  tipos: [http, iperf_tcp, iperf_udp, ping]
+  iperf_mbps: [1, 10]
+  http_intervalo_s: [0.2, 2.0]
+  ping_intervalo_s: [0.2, 1.0]
+  intermitente:            # cada cliente se enciende y apaga
+    encendido_s: [20, 90]
+    apagado_s: [5, 40]
+  flash_crowd:             # varios clientes HTTP a la vez contra un servidor
+    prob_por_sesion: 0.5
+    clientes: [3, 5]
+    dur_s: [10, 25]
+    intervalo_s: [0.05, 0.2]
+
+lotes:
+  ajuste:                  # 3.6: elegir KNN o LSTM en D4. El defensor solo OBSERVA
+    rol: entrenamiento
+    semilla: 303
+    n_sesiones: 6
+    min_sesiones_por_tipo: 2
+    defensa: observar
+  evaluacion:              # 3.7: se mide UNA vez. El defensor BLOQUEA
+    rol: prueba
+    semilla: 404
+    n_sesiones: 10
+    min_sesiones_por_tipo: 3
+    defensa: bloquear

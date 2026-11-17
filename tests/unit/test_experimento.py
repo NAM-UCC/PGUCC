@@ -1,3 +1,4 @@
+import os
 import unittest
 
 from pgucc.nucleo import experimento as X
