@@ -71,7 +71,7 @@ ajenos.
 | Escenarios | **Archivo YAML** (`escenarios/*.yaml`): qué ataque, quién, contra quién y en qué segundo. Reproducible. Nunca entra a un dataset |
 | Alcance | El área del proyecto es todo lo de las Partes 1 y 2 **más la integración de los modelos para que funcionen en vivo** (esta parte) |
 | Modelo de amenaza | Atacante dentro de la red, con su propio puerto de acceso; el defensor actúa solo sobre switches propios (§0.1). Los ataques desde Internet quedan como limitación |
-| Monitoreo visual | **Fuera del proyecto.** Grafana o paneles en vivo se agregan después de terminar, en el área del usuario. Lo que sí queda: `decisiones.jsonl` y el informe final (tablas y gráficos estáticos para la tesis) |
+| Monitoreo visual | **No es parte de esta área.** Grafana y los paneles en vivo le corresponden a otra área del proyecto. Lo que sí queda aquí: `decisiones.jsonl` (de donde un panel puede leer) y el informe final (tablas y gráficos estáticos para la tesis) |
 
 ## 2. Cómo decide el defensor (motor)
 
