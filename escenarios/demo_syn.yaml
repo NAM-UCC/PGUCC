@@ -1,0 +1,14 @@
+# Demo 1: un SYN flood de 3 equipos comprometidos contra el servidor web h10,
+# con usuarios legítimos usándolo al mismo tiempo. El defensor debe bloquear a
+# los 3 atacantes en segundos y los usuarios deben seguir funcionando.
+nombre: demo_syn
+descripcion: SYN flood de 3 equipos contra el servidor web h10, con tráfico legítimo
+duracion_s: 120
+defensa: bloquear
+servidores_protegidos: [h10]
+legitimo:
+  - {tipo: http, desde: h1, hacia: h10, inicio: 0, fin: 120, intervalo_s: 0.5}
+  - {tipo: ping, desde: h2, hacia: h10, inicio: 0, fin: 120, intervalo_s: 0.5}
+  - {tipo: iperf_tcp, desde: h5, hacia: h10, inicio: 10, fin: 110, mbps: 5}
+ataques:
+  - {tipo: syn_flood, desde: [h3, h7, h11], hacia: h10, inicio: 30, fin: 80, tasa_pps: 1500}

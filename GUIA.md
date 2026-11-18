@@ -932,6 +932,52 @@ mediano 3,1 s; a la víctima llegó el 10,9 % del ataque (0,049 % tras el
 bloqueo); **0 falsos bloqueos** en 10 h de puerto; vivo = reproducción en 10/10.
 Detalle y puntos débiles en `docs/PLAN_PARTE3.md` §5.7 y en la bitácora (24–26).
 
+### 11.9 Modo escenario: las demos
+
+Un escenario es un archivo YAML en `escenarios/` que dice **exactamente** qué
+pasa, quién, contra quién y cuándo. El mismo archivo da siempre el mismo plan,
+así que la demo sale igual cada vez:
+
+```yaml
+nombre: demo_syn
+descripcion: SYN flood de 3 equipos contra el servidor web h10, con tráfico legítimo
+duracion_s: 120
+defensa: bloquear                    # bloquear | observar | ninguna
+servidores_protegidos: [h10]         # opcional; por defecto, todos los destinos
+legitimo:
+  - {tipo: http, desde: h1, hacia: h10, inicio: 0, fin: 120, intervalo_s: 0.5}
+  - {tipo: flash_crowd, desde: [h3, h4, h5], hacia: h12, inicio: 30, fin: 50, intervalo_s: 0.05}
+ataques:
+  - {tipo: syn_flood, desde: [h3, h7, h11], hacia: h10, inicio: 30, fin: 80, tasa_pps: 1500}
+```
+- Tipos de ataque: `syn_flood`, `ack_flood`, `synack_flood`, `udp_flood`,
+  `icmp_flood`, `syn_flood_spoofed`, `syn_low_rate`.
+- Tráfico legítimo: `http`, `ping`, `iperf_tcp`, `iperf_udp`, `flash_crowd`
+  (este último con varios clientes).
+- Hosts `h1`–`h12`. Los tiempos van en segundos desde el inicio.
+
+```bash
+./lab up                                                          # red + controlador con defensor
+docker compose exec mininet pgucc escenario escenarios/demo_syn.yaml
+docker compose exec mininet pgucc escenario escenarios/demo_syn.yaml --defensa ninguna   # el mismo ataque sin defensa
+```
+Muestra el escenario, lo corre (con captura y validación, como cualquier
+sesión) y al final resume:
+1. **qué hizo el defensor**: cada bloqueo y aviso, con el segundo en que pasó;
+2. **mitigación** por atacante: paquetes que llegaron a la víctima antes y
+   después del bloqueo, y lo que descartó cada regla;
+3. **usuarios legítimos**: paquetes/s de cada cliente que llegan a su servidor,
+   antes, durante y después de los ataques.
+
+Las sesiones quedan en `datos/lotes/escenarios/` con `origen: escenario` y
+nunca entran a un dataset.
+
+| Demo | Qué muestra | Resultado (2026-11-18) |
+|---|---|---|
+| `demo_syn.yaml` | SYN flood de 3 equipos contra un servidor web con usuarios | Los 3 bloqueados a los 3,8 s; después, 0–1 paquetes de ~47 000 llegan a la víctima |
+| `demo_spoofing_y_lento.yaml` | SYN flood con IP falsas y luego un SYN lento | Spoofing bloqueado a los 4,0 s (por puerto); SYN lento a los 7,8 s; el cliente web siguió a 12,5 pps antes, durante y después |
+| `demo_sin_ataque.yaml` | Solo tráfico legítimo, con un flash crowd de 5 clientes | **Ningún bloqueo** |
+
 ### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
 
 1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:
@@ -955,3 +1001,6 @@ Detalle y puntos débiles en `docs/PLAN_PARTE3.md` §5.7 y en la bitácora (24�
 7. `./lab trainer pgucc evaluar-defensa --lote evaluacion`: si ya se corrió, se
    niega a repetir. El JSON tiene `consistencia` con vivo = reproducción en
    todas las sesiones.
+8. Las tres demos (11.9): bloqueos en ~4 s (~8 s el SYN lento), ~0 paquetes del
+   ataque tras el bloqueo, usuarios legítimos sin cambios y ningún bloqueo en
+   `demo_sin_ataque`.

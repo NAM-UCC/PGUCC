@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.7. Las decisiones de la
+> Estado: **terminada** (2026-11-18). Incrementos 3.1–3.8 hechos; resultados en §5.1–5.8. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -273,6 +273,19 @@ porque el atacante ya estaba bloqueado al empezar y 4 por otra vista.
   icmp_flood > 1500 pps; (2) mientras bloquea, el detector queda ciego y el
   bloqueo de D4 puede vencer antes de que termine un ataque largo (~7 % de 5 SYN
   lentos pasó).
+
+## 5.8 Resultado del 3.8: modo escenario (2026-11-18)
+
+`nucleo/escenario.py` convierte un YAML en un Plan normal (misma maquinaria,
+etiquetas, captura y validación). Se corre con `pgucc escenario ARCHIVO`, que
+resume qué hizo el defensor, la mitigación y el tráfico de los usuarios
+legítimos. Tres demos en `escenarios/`:
+
+| Demo | Resultado |
+|---|---|
+| `demo_syn` | 3 atacantes bloqueados a los 3,8 s; tras el bloqueo llegan 0–1 de ~47 000 paquetes por atacante |
+| `demo_spoofing_y_lento` | Spoofing bloqueado a los 4,0 s, por puerto (todo IP); SYN lento a los 7,8 s y 0 paquetes después. Cliente web: 12,5 pps antes, durante y después |
+| `demo_sin_ataque` | Flash crowd de 5 clientes (~107 pps c/u): **ningún bloqueo** |
 
 ## 6. Riesgos
 

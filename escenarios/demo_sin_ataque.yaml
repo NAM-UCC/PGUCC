@@ -1,0 +1,12 @@
+# Demo 3: solo tráfico legítimo, incluido un pico de muchos clientes a la vez
+# (flash crowd), que se parece a un ataque por volumen. El defensor NO debe
+# bloquear a nadie.
+nombre: demo_sin_ataque
+descripcion: solo tráfico legítimo, con un flash crowd de 5 clientes contra h12
+duracion_s: 90
+defensa: bloquear
+legitimo:
+  - {tipo: http, desde: h1, hacia: h12, inicio: 0, fin: 90, intervalo_s: 0.5}
+  - {tipo: iperf_tcp, desde: h2, hacia: h12, inicio: 0, fin: 90, mbps: 8}
+  - {tipo: ping, desde: h6, hacia: h12, inicio: 0, fin: 90, intervalo_s: 0.2}
+  - {tipo: flash_crowd, desde: [h3, h4, h5, h7, h8], hacia: h12, inicio: 30, fin: 50, intervalo_s: 0.05}

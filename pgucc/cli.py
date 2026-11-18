@@ -24,6 +24,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc reproducir (--lote L | CARPETA...) [--d4 CARPETA] --nombre N   modo observar sin VM (trainer)
     pgucc mitigacion CARPETA...       cuánto ataque llega a la víctima antes y después del bloqueo (mininet)
     pgucc evaluar-defensa --lote L    evaluación ÚNICA del defensor en vivo (trainer)
+    pgucc escenario ARCHIVO [--defensa D]   corre un escenario de demo (YAML) y resume qué hizo el defensor
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -100,7 +101,8 @@ def _protegidos(p):
     return sorted({h for h, r in p.roles.items() if r == "victim"} | {s.host for s in p.servidores})
 
 
-def _correr(lote, p, exp, topo, origen="automatico", captura=True, defensa=None, guardar_en=None):
+def _correr(lote, p, exp, topo, origen="automatico", captura=True, defensa=None, guardar_en=None,
+            protegidos=None):
     """Graba UNA sesión y, si salió completa y con captura, construye el
     maestro y la valida. Devuelve {session_id, estado, validacion, carpeta}.
     `defensa` = "observar" | "bloquear" (Parte 3): el defensor del controller
@@ -112,9 +114,9 @@ def _correr(lote, p, exp, topo, origen="automatico", captura=True, defensa=None,
     d = None
     meta = {"session_id": sid, "origen": origen, "experimento_sha256": exp.sha256}
     if defensa:
-        d = {"modo": defensa, "protegidos": _protegidos(p)}
-        meta.update(origen="defensa", defensa_activa=True, defensa_modo=defensa,
-                    protegidos=d["protegidos"])
+        d = {"modo": defensa, "protegidos": protegidos or _protegidos(p)}
+        meta.update(origen=origen if origen == "escenario" else "defensa", defensa_activa=True,
+                    defensa_modo=defensa, protegidos=d["protegidos"])
     piezas = composicion.piezas_sesion(guardar_en or lote, sid, usar_captura=captura,
                                        topo=topo, duracion_s=p.duracion_s, defensa=d)
     print("sesión {} ({} s, {} eventos, {} ataques{}) ...".format(
@@ -1093,6 +1095,88 @@ def _imprimir_defensa(r):
         ok, len(r["consistencia"]), r["errores_defensor"], r["ms_ciclo"]["mediana"], r["ms_ciclo"]["max"]))
 
 
+def _escenario(args):
+    """Corre un escenario YAML con captura y defensor, y resume lo que pasó."""
+    import hashlib
+    import json
+    import os
+    import types
+
+    from mininet.log import setLogLevel
+
+    from pgucc.adaptadores import yaml_archivo
+    from pgucc.nucleo import escenario as ES
+    setLogLevel("warning")
+    topo = composicion.topologia(args.topologia)
+    with open(args.archivo, "rb") as f:
+        crudo = f.read()
+    e = ES.desde_dict(yaml_archivo.yaml.safe_load(crudo), topo)
+    if args.defensa:
+        e["defensa"] = None if args.defensa == "ninguna" else args.defensa
+    p = e["plan"]
+    print("== escenario {}: {}".format(p.plan_id, e["descripcion"]))
+    for ev in p.eventos:
+        print("   {:>5.0f}–{:<5.0f} s  {:12} {} → {}{}".format(
+            ev.inicio_s, ev.fin_s, ev.attack_type or ev.traffic_type, ",".join(ev.sources), ev.targets[0],
+            "  ({:.0f} pps)".format(ev.rate_pps) if ev.rate_pps else ""))
+    print("   defensa: {} · servidores protegidos: {}".format(e["defensa"] or "ninguna", ", ".join(e["protegidos"])))
+    exp = types.SimpleNamespace(sha256=hashlib.sha256(crudo).hexdigest())
+    r = _correr("escenarios", p, exp, topo, origen="escenario", captura=True,
+                defensa=e["defensa"], protegidos=e["protegidos"])
+    c = r["carpeta"]
+    ruta = os.path.join(c, "decisiones.jsonl")
+    if e["defensa"] and os.path.exists(ruta):
+        with open(os.path.join(c, "sesion.json")) as f:
+            t0 = json.load(f)["inicio_ts"]
+        dec = _leer_jsonl(ruta)
+        print("== qué hizo el defensor ({}):".format(e["defensa"]))
+        for d in dec:
+            if d["tipo"] == "evento" and d["evento"] in ("bloqueo", "protegido"):
+                print("   {:>6.1f} s  {:9} {:4} {} {}".format(
+                    d["ts"] - t0, d["evento"].upper(), d["host"], d["vista"],
+                    d.get("protocolos", "") if d["evento"] == "bloqueo" else "(servidor protegido: no se bloquea)"))
+        if not any(d["tipo"] == "evento" and d["evento"] == "bloqueo" for d in dec):
+            print("   ningún bloqueo")
+        _mitigacion(types.SimpleNamespace(carpetas=[c]))
+    _legitimos_escenario(c, p)
+    print("sesión en " + c)
+    return 0
+
+
+def _legitimos_escenario(carpeta, p):
+    """¿Los usuarios legítimos siguieron funcionando? Paquetes por segundo de cada
+    cliente legítimo que LLEGAN a su servidor, antes, durante y después de los ataques."""
+    import json
+    import os
+
+    from pgucc.adaptadores.pcap_dpkt import LectorPcapDpkt
+    with open(os.path.join(carpeta, "sesion.json")) as f:
+        ses = json.load(f)
+    t0 = ses["inicio_ts"]
+    ataques = [(e.inicio_s, e.fin_s) for e in p.ataques()]
+    if ataques:
+        tramos = [("antes", 0, min(a for a, _ in ataques)), ("durante", min(a for a, _ in ataques),
+                  max(b for _, b in ataques)), ("después", max(b for _, b in ataques), p.duracion_s)]
+    else:
+        tramos = [("toda la sesión", 0, p.duracion_s)]
+    lector = LectorPcapDpkt()
+    print("== usuarios legítimos: paquetes/s que llegan a su servidor")
+    for e in p.eventos:
+        if e.attack_type:
+            continue
+        dest = ses["hosts"][e.targets[0]]
+        for h in e.sources:
+            pk = lector.enviados(os.path.join(carpeta, "pcap", dest["iface"] + ".pcap"), ses["hosts"][h]["mac"])
+            partes = []
+            for nombre, a, b in tramos:
+                a, b = max(a, e.inicio_s), min(b, e.fin_s)
+                if b - a < 2:
+                    continue
+                n = sum(1 for x in pk if a <= x.ts - t0 < b)
+                partes.append("{} {:.1f}".format(nombre, n / (b - a)))
+            print("   {:4} {:12} → {:4} {}".format(h, e.traffic_type, e.targets[0], " · ".join(partes)))
+
+
 def _f(x):
     return "-" if x is None else "{:.1f}".format(x)
 
@@ -1326,6 +1410,13 @@ def parser():
     ed.add_argument("--repetir", metavar="MOTIVO")
     ed.add_argument("--protocolo")
     ed.set_defaults(func=_evaluar_defensa)
+
+    es = sub.add_parser("escenario", help="correr un escenario de demo (YAML) con el defensor")
+    es.add_argument("archivo")
+    es.add_argument("--defensa", choices=["bloquear", "observar", "ninguna"],
+                    help="por defecto, la del archivo")
+    es.add_argument("--topologia")
+    es.set_defaults(func=_escenario)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")

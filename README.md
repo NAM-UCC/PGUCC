@@ -60,6 +60,9 @@ docker compose exec mininet python3 -m unittest tests.integracion.test_validacio
 ./lab trainer pgucc evaluar-final      # evaluación ÚNICA en el lote de prueba
 ./lab informe                          # informe HTML con todas las tablas y gráficos
 ./lab lstm pgucc lstm                  # experimento LSTM (contenedor aparte con PyTorch)
+
+# Parte 3 (defensor en vivo; con ./lab up)
+docker compose exec mininet pgucc escenario escenarios/demo_syn.yaml   # demo: ataque → bloqueo en ~4 s
 ./lab jupyter-down
 ```
 
@@ -95,4 +98,4 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 3.1–3.4 Motor, umbrales con margen, defensor en vivo en Ryu, bloqueo real | ✅ |
 | 3.5–3.6 Lotes nuevos (ataques más lentos) y ajuste de D4 (→ KNN) | ✅ |
 | 3.7 Evaluación del defensor en vivo: 93 % bloqueados, 0 falsos bloqueos | ✅ |
-| 3.8 Modo escenario (demo) | ⏳ |
+| 3.8 Modo escenario: 3 demos en YAML (`pgucc escenario`) | ✅ |

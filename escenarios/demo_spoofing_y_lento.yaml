@@ -1,0 +1,14 @@
+# Demo 2: primero un SYN flood con IP de origen falsas (no se puede bloquear
+# por IP: el defensor corta el PUERTO del atacante) y después un SYN lento,
+# que se parece a tráfico normal y pide 4 ventanas de confirmación.
+nombre: demo_spoofing_y_lento
+descripcion: SYN flood con IP falsas y luego un SYN lento contra el servidor h11
+duracion_s: 150
+defensa: bloquear
+servidores_protegidos: [h11]
+legitimo:
+  - {tipo: http, desde: h1, hacia: h11, inicio: 0, fin: 150, intervalo_s: 0.5}
+  - {tipo: iperf_udp, desde: h4, hacia: h11, inicio: 0, fin: 150, mbps: 3}
+ataques:
+  - {tipo: syn_flood_spoofed, desde: [h2, h6], hacia: h11, inicio: 20, fin: 60, tasa_pps: 1200}
+  - {tipo: syn_low_rate, desde: [h9], hacia: h11, inicio: 80, fin: 140, tasa_pps: 30}
