@@ -23,6 +23,7 @@ Línea de comandos: `pgucc <comando>` (dentro del contenedor mininet).
     pgucc umbrales-defensa [--extra CARPETA]   umbrales con margen de los modelos del defensor (trainer)
     pgucc reproducir (--lote L | CARPETA...) [--d4 CARPETA] --nombre N   modo observar sin VM (trainer)
     pgucc mitigacion CARPETA...       cuánto ataque llega a la víctima antes y después del bloqueo (mininet)
+    pgucc evaluar-defensa --lote L    evaluación ÚNICA del defensor en vivo (trainer)
     pgucc topologia generar ...  escribe un YAML spine-leaf
 """
 
@@ -972,6 +973,126 @@ def _mitigacion(args):
     return salida
 
 
+def _evaluar_defensa(args):
+    """Evaluación del defensor sobre lo que decidió EN VIVO (decisiones.jsonl),
+    con mitigación (mitigacion.json) e intervalos por bootstrap de sesiones."""
+    import json
+    import os
+    import time
+
+    from pgucc.defensa import detectores as D
+    from pgucc.defensa import reproducir as R
+    from pgucc.nucleo import defensa_eval, defensa_resumen
+    from pgucc.nucleo.motor import Motor
+    pr = composicion.protocolo(args.protocolo)
+    destino = os.path.join(composicion.carpeta_defensa(pr.dataset), "evaluacion_" + args.lote + ".json")
+    historial = []
+    if os.path.exists(destino):
+        with open(destino) as f:
+            previo = json.load(f)
+        if not args.repetir:
+            print("ya se evaluó el lote {} el {}. La evaluación del defensor se hace UNA vez; para "
+                  "repetirla usa --repetir \"motivo\" (queda registrado).".format(args.lote, previo["evaluado"]))
+            return 1
+        historial = previo.get("historial", []) + [{"evaluado": previo["evaluado"],
+                                                   "total": previo["por_vista"]["total"]}]
+    de = composicion.defensa()
+    umbrales = D.leer_umbrales(os.path.join(composicion.carpeta_defensa(pr.dataset), "umbrales.json"))
+    sesiones, consistencia = [], []
+    carpetas = _sesiones_de(args, pr)
+    if not carpetas:
+        print("no hay sesiones válidas en el lote {}".format(args.lote))
+        return 1
+    for c in carpetas:
+        with open(os.path.join(c, "sesion.json")) as f:
+            ses = json.load(f)
+        with open(os.path.join(c, "plan.json")) as f:
+            plan = json.load(f)
+        dec = _leer_jsonl(os.path.join(c, "decisiones.jsonl"))
+        vivos = [d for d in dec if d["tipo"] == "evento"]
+        etiq = _leer_jsonl(os.path.join(c, "etiquetas.jsonl"))
+        ev = defensa_eval.evaluar(vivos, etiq, plan["roles"], ses["fin_ts"])
+        mit = None
+        if os.path.exists(os.path.join(c, "mitigacion.json")):
+            with open(os.path.join(c, "mitigacion.json")) as f:
+                mit = json.load(f)["ataques"]
+        sesiones.append({"session_id": ses["session_id"], "evaluacion": ev, "mitigacion": mit,
+                         "dur_s": ses["fin_ts"] - ses["inicio_ts"],
+                         "reglas": sum(1 for d in dec if d["tipo"] == "regla" and d["accion"] == "instalada"),
+                         "errores": [d for d in dec if d["tipo"] == "error"],
+                         "ms_ciclo": [d["ms"] for d in dec if d["tipo"] == "ciclo"]})
+        # Control: ¿la reproducción decide lo mismo que el defensor en vivo? Se
+        # reproduce con los modelos que el defensor USÓ en esa sesión (línea
+        # "inicio" de decisiones.jsonl), no con la configuración actual.
+        protegidos = ses.get("protegidos") or sorted({h for h, r in plan["roles"].items() if r == "victim"})
+        ini = next((d for d in dec if d["tipo"] == "inicio"), None)
+        de_s = de
+        if ini:
+            vs = {v: p._replace(modelo=ini["modelos"][v]["carpeta"]) for v, p in de.vistas.items()
+                  if v in ini["modelos"]}
+            de_s = de._replace(vistas=vs, modo=ini["modo"])
+        rep, _ = R.reproducir(_leer_jsonl(os.path.join(c, "port_stats.jsonl")),
+                              D.cargar(_carpeta_final(pr), de_s, umbrales), Motor(de_s, protegidos))
+        k = lambda e: (e["evento"], e["host"], e["vista"], round(float(e["ts"]), 3))  # noqa: E731
+        a, b = {k(e) for e in vivos}, {k(e) for e in rep}
+        consistencia.append({"session_id": ses["session_id"], "vivo": len(a), "reproduccion": len(b),
+                             "iguales": len(a & b)})
+        at = ev["ataques"]
+        print("{:30} ataques {:2} | bloqueados {:2} | falsos bloqueos {} | reglas {:2} | vivo=rep {} | "
+              "mitigación {}".format(ses["session_id"], len(at), sum(x["bloqueado"] for x in at),
+                                      len(ev["falsos_bloqueos"]), sesiones[-1]["reglas"],
+                                      "sí" if a == b else "NO ({}/{})".format(len(a & b), len(a | b)),
+                                      "sí" if mit is not None else "FALTA (pgucc mitigacion)"), flush=True)
+    r = defensa_resumen.con_intervalos(sesiones, n=args.n, semilla=pr.semilla)
+    ms = sorted(x for s in sesiones for x in s["ms_ciclo"])
+    r.update(lote=args.lote, evaluado=time.strftime("%Y-%m-%d %H:%M:%S"), historial=historial,
+             repeticion_motivo=args.repetir, consistencia=consistencia,
+             modelos={v: p.modelo for v, p in de.vistas.items()},
+             errores_defensor=sum(len(s["errores"]) for s in sesiones),
+             ms_ciclo={"mediana": ms[len(ms) // 2] if ms else None, "max": ms[-1] if ms else None},
+             sesiones_detalle=[{k2: s[k2] for k2 in ("session_id", "evaluacion", "mitigacion", "reglas")}
+                               for s in sesiones])
+    _imprimir_defensa(r)
+    with open(destino, "w") as f:
+        json.dump(r, f, indent=1, ensure_ascii=False, default=str)
+    print("guardado en " + destino)
+    return 0
+
+
+def _imprimir_defensa(r):
+    ic = r["ic95"]
+
+    def rango(v, k, pct=False):
+        x = ic.get(v, {}).get(k)
+        if not x:
+            return ""
+        return " [{:.0%}–{:.0%}]".format(x["bajo"], x["alto"]) if pct else " [{:.1f}–{:.1f}]".format(x["bajo"], x["alto"])
+    print("== defensor en vivo, lote {}: {} sesiones, {} ataques, modelos {}".format(
+        r["lote"], r["sesiones"], r["ataques"], r["modelos"]))
+    for v, x in r["por_vista"].items():
+        print("   {:5} ataques {:3} | detectados {:.0%} | bloqueados {:.0%}{} | t detección mediana {} s (p90 {}) | "
+              "t bloqueo mediana {} s{} (p90 {}, máx {}) | ya bloqueados {} | bloqueados por otra vista {}".format(
+                  v, x["ataques"], x["frac_detectados"] or 0, x["frac_bloqueados"] or 0,
+                  rango(v, "frac_bloqueados", True), _f(x["t_deteccion_mediana_s"]), _f(x["t_deteccion_p90_s"]),
+                  _f(x["t_bloqueo_mediana_s"]), rango(v, "t_bloqueo_mediana_s"), _f(x["t_bloqueo_p90_s"]),
+                  _f(x["t_bloqueo_max_s"]), x["ya_bloqueados"], x["bloqueo_de_otra_vista"]))
+    m = r.get("mitigacion")
+    if m:
+        print("   mitigación: llega a la víctima {:.1%}{} del ataque ({} de {} paquetes); tras el bloqueo "
+              "{:.3%} ({} de {})".format(m["frac_llega_total"], rango("total", "frac_llega_total", True),
+                                          m["llegados"], m["enviados"], m["frac_llega_tras_bloqueo"] or 0,
+                                          m["llegados_tras_bloqueo"], m["enviados_tras_bloqueo"]))
+    fb = r["falsos_bloqueos"]
+    print("   falsos bloqueos: {} ({} sobre legítimos) en {:.1f} h de puerto → {:.2f}/h{} | por rol {} | "
+          "avisos sobre servidores protegidos {} ({} durante un ataque)".format(
+              fb["total"], fb["sobre_legitimos"], fb["horas_puerto"], fb["por_hora_puerto"],
+              rango("total", "falsos_por_hora"), fb["por_rol"] or "ninguno", r["protegidos"]["avisos"],
+              r["protegidos"]["durante_ataque"]))
+    ok = sum(1 for c in r["consistencia"] if c["vivo"] == c["reproduccion"] == c["iguales"])
+    print("   vivo = reproducción en {}/{} sesiones | errores del defensor {} | ms por ciclo: mediana {}, máx {}".format(
+        ok, len(r["consistencia"]), r["errores_defensor"], r["ms_ciclo"]["mediana"], r["ms_ciclo"]["max"]))
+
+
 def _f(x):
     return "-" if x is None else "{:.1f}".format(x)
 
@@ -988,6 +1109,12 @@ def _graficos(args):
     for r in graficos.exportar_todo(res, composicion.carpeta_dataset(pr.dataset), destino,
                                     pr.tope_fpr):
         print(r)
+    import glob
+    import json
+    for ruta in sorted(glob.glob(os.path.join(composicion.carpeta_defensa(pr.dataset), "evaluacion_*.json"))):
+        with open(ruta) as f:
+            for r in graficos.exportar_defensa(json.load(f), destino):
+                print(r)
     return 0
 
 
@@ -1191,6 +1318,14 @@ def parser():
     mi = sub.add_parser("mitigacion", help="ataque que llega a la víctima antes/después del bloqueo (mininet)")
     mi.add_argument("carpetas", nargs="+")
     mi.set_defaults(func=_mitigacion)
+
+    ed = sub.add_parser("evaluar-defensa", help="evaluación ÚNICA del defensor en vivo (trainer)")
+    ed.add_argument("--lote", required=True)
+    ed.add_argument("carpetas", nargs="*", help=argparse.SUPPRESS)
+    ed.add_argument("-n", type=int, default=2000, help="re-muestreos de sesiones")
+    ed.add_argument("--repetir", metavar="MOTIVO")
+    ed.add_argument("--protocolo")
+    ed.set_defaults(func=_evaluar_defensa)
 
     gr = sub.add_parser("graficos", help="PNG de los resultados de la Parte 2 (trainer)")
     gr.add_argument("--protocolo")

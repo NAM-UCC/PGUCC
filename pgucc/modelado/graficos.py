@@ -435,6 +435,88 @@ def validacion_vs_prueba(res):
     return fig
 
 
+def defensa_tiempos(ev):
+    """Cada ataque del lote: segundos hasta la primera detección (hueco) y hasta
+    el bloqueo (lleno), por vista. Los ya bloqueados al empezar van en 0."""
+    ataques = [a for s in ev["sesiones_detalle"] for a in s["evaluacion"]["ataques"]]
+    vistas = [v for v in VISTAS if any(a["vista"] == v for a in ataques)][::-1]
+    fig, ax = plt.subplots(figsize=(10, 3.6))
+    rng = np.random.RandomState(0)
+    for i, v in enumerate(vistas):
+        xs = [a for a in ataques if a["vista"] == v]
+        jit = rng.uniform(-0.18, 0.18, len(xs))
+        td = [a["t_deteccion_s"] for a in xs]
+        tb = [a["t_bloqueo_s"] for a in xs]
+        ax.plot([t for t in td if t is not None], [i + j for t, j in zip(td, jit) if t is not None], "o",
+                color=FONDO, mec=TINTA_2, mew=1.5, ms=7, zorder=3)
+        ax.plot([t for t in tb if t is not None], [i + j for t, j in zip(tb, jit) if t is not None], "o",
+                color=GANADOR, mec=FONDO, mew=1, ms=7, zorder=4)
+        no = sum(1 for t in tb if t is None)
+        x = ev["por_vista"][v]
+        ax.text(1.01, i, "{}/{} bloqueados · mediana {} s".format(
+            x["bloqueados"], x["ataques"], "{:.1f}".format(x["t_bloqueo_mediana_s"]) if x["t_bloqueo_mediana_s"] is not None else "-")
+            + (" · {} sin bloquear".format(no) if no else ""),
+            transform=ax.get_yaxis_transform(), va="center", fontsize=8, color=TINTA)
+    ax.set_yticks(range(len(vistas)))
+    ax.set_yticklabels([TITULOS[v] for v in vistas])
+    ax.set_xlabel("segundos desde el inicio REAL del ataque")
+    ax.grid(axis="y", visible=False)
+    fig.legend(handles=[plt.Line2D([], [], marker="o", ls="", color=FONDO, mec=TINTA_2, mew=1.5, ms=7, label="primera alerta"),
+                        plt.Line2D([], [], marker="o", ls="", color=GANADOR, mec=FONDO, ms=7, label="bloqueo instalado")],
+               loc="upper center", ncol=2, bbox_to_anchor=(0.45, 1.02))
+    fig.suptitle("Defensor en vivo, lote {}: ¿cuánto tarda en detectar y en bloquear?".format(ev["lote"]),
+                 y=1.1, fontweight="bold", color=TINTA)
+    fig.tight_layout(rect=(0, 0, 0.78, 1))
+    return fig
+
+
+def defensa_mitigacion(ev):
+    """Por ataque: qué fracción de sus paquetes llegó a la víctima antes del
+    bloqueo, cuánta después y cuánta se frenó."""
+    filas = []
+    for s in ev["sesiones_detalle"]:
+        for m in s.get("mitigacion") or []:
+            env = m["enviados_antes"] + m["enviados_despues"]
+            if env:
+                filas.append(("{} {}".format(m["host"], m["attack_type"]), m["llegados_antes"] / env,
+                              m["llegados_despues"] / env, s["session_id"][:14]))
+    if not filas:
+        return None
+    filas.sort(key=lambda f: f[1] + f[2])
+    fig, ax = plt.subplots(figsize=(10, max(3.0, 0.22 * len(filas) + 1.2)))
+    y = range(len(filas))
+    antes = [100 * f[1] for f in filas]
+    despues = [100 * f[2] for f in filas]
+    ax.barh(list(y), antes, color=OTRO, height=0.7, edgecolor=FONDO, linewidth=1, label="llegó antes del bloqueo")
+    ax.barh(list(y), despues, left=antes, color=BASE, height=0.7, edgecolor=FONDO, linewidth=1,
+            label="llegó después del bloqueo")
+    ax.set_yticks(list(y))
+    ax.set_yticklabels([f[0] for f in filas], fontsize=7)
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("% de los paquetes del ataque que llegaron a la víctima (el resto se frenó)")
+    ax.grid(axis="y", visible=False)
+    m = ev.get("mitigacion") or {}
+    ax.set_title("Mitigación por ataque · en total llegó el {:.1%} · tras el bloqueo, el {:.3%}".format(
+        m.get("frac_llega_total") or 0, m.get("frac_llega_tras_bloqueo") or 0), loc="left")
+    ax.legend(loc="lower right")
+    fig.tight_layout()
+    return fig
+
+
+def exportar_defensa(ev, destino):
+    os.makedirs(destino, exist_ok=True)
+    rutas = []
+    for nombre, f in (("10_defensa_tiempos", defensa_tiempos), ("11_defensa_mitigacion", defensa_mitigacion)):
+        fig = f(ev)
+        if fig is None:
+            continue
+        ruta = os.path.join(destino, "{}_{}.png".format(nombre, ev["lote"]))
+        fig.savefig(ruta, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        rutas.append(ruta)
+    return rutas
+
+
 def exportar_todo(res, carpeta_dataset, destino, tope_fpr=0.01):
     """Guarda todos los gráficos como PNG (150 ppp) en `destino`. Devuelve las rutas."""
     os.makedirs(destino, exist_ok=True)
