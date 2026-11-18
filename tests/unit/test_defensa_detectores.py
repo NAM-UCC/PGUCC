@@ -60,6 +60,13 @@ class TestDetectores(unittest.TestCase):
         # construir() guarda las secuencias en float32; en vivo se usan float64.
         np.testing.assert_allclose(en_vivo(det, df), esperado, atol=1e-6)
 
+    def test_un_hilo(self):
+        df = vista()
+        m = catalogo.entrenar("KNN", df[features.FEATURES].to_numpy(), df["label"].to_numpy(), 1)
+        self.assertEqual(m.get_params()["kneighborsclassifier__n_jobs"], -1)
+        D.un_hilo(m)
+        self.assertEqual(m.get_params()["kneighborsclassifier__n_jobs"], 1)
+
     def test_historial_acotado(self):
         df = vista(3)
         det = D.DetectorSecuencia("LSTM", numpy_red.LSTMNumpy({

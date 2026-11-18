@@ -37,6 +37,7 @@ plan).
 | 20 | 3.4 | 🔍 | Los modelos de una vista también disparan con ataques de OTRA familia | Bloqueos más amplios de lo necesario (siempre sobre atacantes); se mide en 3.7 |
 | 21 | 3.5 | 🖥️ | Dos redes Mininet a la vez: un `pingall` durante la grabación del lote de ajuste | No: se detuvo, se borró la sesión contaminada y se regrabó |
 | 22 | 3.6 | 🐛 | La métrica no contaba como bloqueado un ataque que empezaba con el host ya bloqueado | No: corregido antes de decidir D4 (empataban igual) |
+| 23 | 3.7 | 🐛 | KNN multihilo en el controlador: ciclos de hasta 2,3 s bajo flood | No: se detuvo el lote de evaluación, se corrigió y se regrabó desde cero |
 
 ---
 
@@ -291,6 +292,35 @@ plan).
   protocolo. Con prueba unitaria.
 - **Impacto:** ninguno en la decisión de D4: con la métrica corregida los dos
   candidatos bloquearon 37/37 y siguieron empatados.
+
+### 23. 🐛 KNN multihilo en el controlador: ciclos de hasta 2,3 s bajo flood (3.7) — *error del asistente*
+- **Qué pasó:** la primera sesión del lote de evaluación (ya con KNN en D4) salió
+  rechazada por `captura:con_problemas`: 23 saltos de muestreo de 0,36 a 4,86 s.
+  En `decisiones.jsonl`, durante los ataques, **cada ciclo del defensor tardaba
+  entre 0,2 y 2,3 s** (en el ajuste, con la LSTM, 2,5 ms de mediana).
+- **Causa:** KNN venía del catálogo con `n_jobs=-1`: cada predicción se
+  reparte en varios hilos. Sin carga eso cuesta 3,5 ms en lugar de 0,8 ms, pero
+  con la CPU saturada por los floods los hilos compiten y el ciclo tarda
+  segundos. Como Ryu es de **un solo hilo**, eso atrasa también al colector. Lo
+  mismo puede pasar con OpenMP en HGB.
+- **Por qué no apareció antes:** en el ajuste y en las pruebas de 3.3–3.4, D4
+  usaba la LSTM (numpy, un hilo). KNN entró en D4 recién en el 3.6.
+- **Solución:** los detectores fuerzan `n_jobs = 1` al cargar
+  (`defensa/detectores.un_hilo`) y el controller corre con
+  `OMP_NUM_THREADS=1` y `OPENBLAS_NUM_THREADS=1`. En una sesión de prueba con 5
+  atacantes haciendo flood: **5 ms como máximo por ciclo**.
+- **Datos:** el lote de evaluación interrumpido (1 sesión rechazada y 1 a medio
+  grabar) se apartó en `datos/lotes-descartados/evaluacion-knn-multihilo/` y se
+  regrabó desde cero. De esas sesiones solo se miraron los tiempos de muestreo
+  y de ciclo, no el rendimiento del defensor.
+- **Además:** al diagnosticar se analizó por error otra sesión
+  (`ls | tail -1` ordena alfabéticamente, no por fecha), y eso pareció mostrar
+  que el arreglo no había funcionado. Al repetir con la ruta correcta quedó un
+  solo salto de 2,502 s (2 ms sobre el límite), dentro de la variación normal:
+  en la Parte 1, sin defensor, hubo saltos de hasta 2,476 s.
+- **Lección:** en un controlador de un hilo, la inferencia tiene que ser de un
+  hilo. Y cada cambio de modelo en el defensor necesita una prueba bajo carga
+  real antes de grabar datos que cuentan.
 
 ---
 

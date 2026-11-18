@@ -72,6 +72,18 @@ class DetectorSecuencia:
         return [float(x) for x in self.modelo.puntaje(np.array(S))]
 
 
+def un_hilo(modelo):
+    """Fuerza n_jobs = 1 en el modelo (y en los pasos de un pipeline). Con ~12
+    filas por ciclo, paralelizar no gana nada; y en el controlador, con la CPU
+    saturada por un flood, los hilos de KNN (n_jobs = -1) hacían que un ciclo
+    tardara hasta 2,3 s y atrasaban al colector (bitácora, 23)."""
+    if hasattr(modelo, "get_params"):
+        jobs = {k: 1 for k in modelo.get_params() if k == "n_jobs" or k.endswith("__n_jobs")}
+        if jobs:
+            modelo.set_params(**jobs)
+    return modelo
+
+
 def cargar(carpeta_final, defensa, umbrales=None, cache=None):
     """{vista: detector} según config/defensa.yaml. `umbrales` = el JSON de
     `pgucc umbrales-defensa` ({carpeta: {...}}), necesario si alguna vista usa
@@ -84,6 +96,7 @@ def cargar(carpeta_final, defensa, umbrales=None, cache=None):
             modelo, meta = cache[pol.modelo]
         else:
             modelo, meta = artefactos.cargar(os.path.join(carpeta_final, pol.modelo))
+            un_hilo(modelo)
             if cache is not None:
                 cache[pol.modelo] = (modelo, meta)
         if pol.umbral == "margen":
