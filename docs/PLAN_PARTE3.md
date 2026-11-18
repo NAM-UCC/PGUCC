@@ -1,6 +1,6 @@
 # Parte 3: el defensor en vivo
 
-> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.6. Las decisiones de la
+> Estado: **aprobado** (2026-11-17), en construcción. Hecho: 3.1–3.7. Las decisiones de la
 > sección 1 las tomó el usuario el 2026-11-17.
 
 ## 0. Qué entrega la Parte 3
@@ -241,6 +241,38 @@ el lote de evaluación.
 - Tiempos con el defensor completo: detección mediana 0,4–2,6 s según la vista
   y bloqueo mediano 2,4–3,7 s en D1–D3 y 7,6 s en D4.
 - Corregida la métrica de "bloqueado" (bitácora 22).
+
+## 5.7 Resultado del 3.7: evaluación del defensor en vivo (2026-11-18, una sola vez)
+
+Lote `evaluacion`: 10 sesiones nuevas (semilla 404, ataques más lentos), 42
+ataques, defensor **bloqueando**: D1 HGB, D2 MLP, D3 LR, D4 KNN. Código de
+evaluación commiteado antes de ver el lote (fb9fab3; arreglo de un hilo 0acac0f).
+
+| Vista | Ataques | Detectados | Bloqueados [IC 95 %] | Detección (mediana) | Bloqueo (mediana [IC], p90) |
+|---|---|---|---|---|---|
+| D1 floods TCP | 16 | 100 % | 100 % | 1,4 s | 3,3 s [0,0–3,6], p90 3,6 s |
+| D2 volumétricos | 9 | 100 % | **67 %** [50–100 %] | 1,3 s | 3,9 s [2,4–4,1], p90 4,1 s |
+| D3 spoofing | 6 | 100 % | 100 % | 0,7 s | 2,6 s [0,0–2,7], p90 2,7 s |
+| D4 baja tasa | 11 | 64 %* | 100 % | 1,5 s | 7,4 s [3,7–7,4], p90 8,2 s |
+| **Total** | **42** | **90 %** | **93 %** [79–100 %] | **1,4 s** | **3,1 s** [2,7–3,6], p90 7,5 s |
+
+\* D4 detectó con su propio modelo 7 de 11, pero los 11 quedaron bloqueados: 4
+porque el atacante ya estaba bloqueado al empezar y 4 por otra vista.
+
+- **Mitigación:** a la víctima llegó el **10,9 %** [5–20 %] de los paquetes del
+  ataque (273 291 de 2 506 683). **Tras el bloqueo, el 0,049 %** (955 de
+  1 962 190). Casi todo lo que llegó son los 3 icmp_flood no bloqueados
+  (bitácora 24).
+- **Falsos bloqueos: 0** en 10 h de puerto (0 sobre legítimos). Avisos sobre
+  servidores protegidos: 0.
+- **Vivo = reproducción en 10/10 sesiones.** 0 errores del defensor. Costo:
+  2,8 ms por ciclo de mediana y 25 ms como máximo.
+- 12 de 42 ataques se bloquearon por otra vista (bitácora 20) y 10 empezaron con
+  el atacante ya bloqueado (reincidencia).
+- **Puntos débiles encontrados** (bitácora 24 y 25): (1) el MLP de D2 no detecta
+  icmp_flood > 1500 pps; (2) mientras bloquea, el detector queda ciego y el
+  bloqueo de D4 puede vencer antes de que termine un ataque largo (~7 % de 5 SYN
+  lentos pasó).
 
 ## 6. Riesgos
 

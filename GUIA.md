@@ -902,6 +902,36 @@ legítimos cada uno → **KNN**. Queda escrito en `config/defensa.yaml` (vista D
 cambiar `defensa.yaml` hay que reiniciar el controlador
 (`docker compose restart controller`) para que precargue el modelo nuevo.
 
+### 11.8 Evaluación del defensor en vivo
+
+```bash
+docker compose exec mininet pgucc generar --config config/experimento_defensa.yaml \
+       --lote evaluacion --reintentos 2                                   # ~60 min
+docker compose exec mininet pgucc mitigacion $(rutas de las sesiones válidas)   # pcap → mitigacion.json
+./lab trainer pgucc evaluar-defensa --lote evaluacion                  # UNA vez
+./lab trainer pgucc graficos                                           # 10_ y 11_ (PNG)
+```
+`evaluar-defensa` mide lo que el defensor **decidió en vivo**
+(`decisiones.jsonl`), no la reproducción. Muestra:
+- por vista: ataques detectados y bloqueados, tiempos de detección y de bloqueo
+  desde el inicio real del ataque (mediana, p90, máximo), con intervalos por
+  bootstrap de sesiones;
+- **mitigación**: qué parte de los paquetes del ataque llegó a la víctima, en
+  total y después del bloqueo;
+- **falsos bloqueos** por rol y por hora de puerto, y avisos sobre servidores
+  protegidos;
+- control **vivo = reproducción** (reproduce cada sesión con los modelos que el
+  defensor usó en ella), errores del defensor y ms por ciclo.
+
+Tiene el mismo candado que `evaluar-final`: se niega a repetir sin
+`--repetir "motivo"`. Resultado en
+`datos/modelos/dataset-v1/defensa/evaluacion_evaluacion.json`.
+
+**Resultado (2026-11-18):** 42 ataques; 93 % bloqueados [79–100 %]; bloqueo
+mediano 3,1 s; a la víctima llegó el 10,9 % del ataque (0,049 % tras el
+bloqueo); **0 falsos bloqueos** en 10 h de puerto; vivo = reproducción en 10/10.
+Detalle y puntos débiles en `docs/PLAN_PARTE3.md` §5.7 y en la bitácora (24–26).
+
 ### Recorrido de prueba de la Parte 3 (se amplía con cada incremento)
 
 1. `./lab test` y `./lab trainer python3 -m unittest discover -s tests/unit -t .`:
@@ -922,3 +952,6 @@ cambiar `defensa.yaml` hay que reiniciar el controlador
    las reglas de prioridad 1000. Después, `pgucc mitigacion`: tras el bloqueo
    llegan ~0 paquetes del ataque a la víctima. Al final no queda ninguna regla
    de prioridad 1000.
+7. `./lab trainer pgucc evaluar-defensa --lote evaluacion`: si ya se corrió, se
+   niega a repetir. El JSON tiene `consistencia` con vivo = reproducción en
+   todas las sesiones.

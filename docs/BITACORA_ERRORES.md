@@ -38,6 +38,9 @@ plan).
 | 21 | 3.5 | 🖥️ | Dos redes Mininet a la vez: un `pingall` durante la grabación del lote de ajuste | No: se detuvo, se borró la sesión contaminada y se regrabó |
 | 22 | 3.6 | 🐛 | La métrica no contaba como bloqueado un ataque que empezaba con el host ya bloqueado | No: corregido antes de decidir D4 (empataban igual) |
 | 23 | 3.7 | 🐛 | KNN multihilo en el controlador: ciclos de hasta 2,3 s bajo flood | No: se detuvo el lote de evaluación, se corrigió y se regrabó desde cero |
+| 24 | 3.7 | 🔍 | El MLP de D2 no detecta icmp_flood rápidos (> 1500 pps): un ataque más fuerte puntúa más bajo | **Sí: 3 de 9 ataques de D2 sin bloquear en la evaluación** |
+| 25 | 3.7 | 🧭 | Mientras bloquea, el defensor queda ciego a ese ataque: no puede renovar el bloqueo a tiempo | **Sí: ~7 % de 5 SYN lentos pasó tras vencer el bloqueo** |
+| 26 | 3.7 | 🖥️ | 2 sesiones de evaluación rechazadas por un salto de muestreo (2,50 y 3,14 s) | No: el generador las reintentó; no dependen del defensor |
 
 ---
 
@@ -322,6 +325,53 @@ plan).
   hilo. Y cada cambio de modelo en el defensor necesita una prueba bajo carga
   real antes de grabar datos que cuentan.
 
+### 24. 🔍 El MLP de D2 no detecta icmp_flood rápidos (3.7)
+- **Qué pasó:** en la evaluación del defensor, 3 de 9 ataques de D2 se detectaron
+  en su primera ventana pero nunca se bloquearon. Los tres eran icmp_flood de
+  ~1720 pps. El MLP los puntuó entre 0,41 y 0,60, por debajo del umbral (0,677),
+  y llegaron completos a la víctima (~53 000 paquetes cada uno). Son casi todo el
+  10,9 % del ataque que llegó en el lote.
+- **No es extrapolación:** el entrenamiento tenía icmp_flood de hasta 1766 pps,
+  con features casi idénticas. Pero esas ventanas eran de **una sola sesión**.
+  El modelo final de D2 las puntúa igual de bajo **sobre sus propios datos de
+  entrenamiento**: < 1000 pps → 0,92 de mediana (100 % sobre el umbral);
+  1000–1500 → 0,70 (82 %); > 1500 → 0,49 (0 %). Un ataque **más fuerte puntúa
+  más bajo**.
+- **Por qué no se vio antes:** el MLP no admite pesos de clase en sklearn 0.24 y
+  esa zona tenía muy pocos datos. En la Parte 2, esa sesión pesaba poco en un
+  pliegue, y la prueba no tenía icmp tan rápidos.
+- **Lección / trabajo futuro:** un detector de floods debería ser **monótono**
+  en la tasa: más paquetes nunca deberían bajar el puntaje. Opciones: modelos con
+  restricciones monótonas, una regla de seguridad por tasa (por ejemplo, más de
+  N pps de paquetes de 42 B) o más sesiones con ataques rápidos. Las métricas
+  globales (PR-AUC 0,99) escondían el agujero, y solo un análisis por tasa lo
+  muestra.
+
+### 25. 🧭 Mientras bloquea, el defensor queda ciego a ese ataque (3.7)
+- **Qué pasó:** en 5 SYN lentos de 72–74 s, el bloqueo de D4 (60 s) venció antes
+  de que terminara el ataque, y entre 6 y 8 % de los paquetes llegaron a la
+  víctima después. El motor estaba diseñado para renovar el bloqueo al vencer
+  "si la alarma sigue", pero la alarma **no seguía**.
+- **Causa:** durante el bloqueo, el atacante sigue enviando (40 pps), pero ya no
+  **recibe** respuestas (pasa de 40 a 1 pps recibidos), porque sus SYN no llegan
+  y la víctima no contesta. KNN se entrenó con ataques sin bloquear, donde
+  siempre hay respuesta: con el bloqueo puesto puntúa 0. Al vencer, D4 necesita
+  4 ventanas nuevas (8 s) y el ataque pasa.
+- **Lección / trabajo futuro:** **el bloqueo cambia lo que el detector ve.** La
+  renovación debería decidirse con señales que el bloqueo no altera (por
+  ejemplo, solo lo que el host **envía**, `rx_pps`, que el switch sigue contando
+  antes de descartar), o entrenar con sesiones que ya tengan bloqueos. Otra
+  opción simple: al vencer, renovar si la tasa de envío del host sigue igual que
+  cuando se bloqueó.
+
+### 26. 🖥️ 2 sesiones de evaluación rechazadas por saltos de muestreo (3.7)
+- evaluacion-005 (salto de 2,501 s, 1 ms sobre el límite) y evaluacion-006
+  (3,14 s, justo al arrancar varios hping3 a la vez). El defensor tardó como
+  máximo 4,8 ms por ciclo, y los saltos no coinciden con la instalación ni el
+  vencimiento de reglas. En la Parte 1, sin defensor, hubo saltos de hasta
+  2,476 s. El generador las reintentó y las dos salieron válidas al segundo
+  intento (12 sesiones grabadas para 10 válidas).
+
 ---
 
 ## Lecciones generales para la tesis
@@ -339,3 +389,8 @@ plan).
 4. **Los ataques lentos** son el punto débil recurrente (errores 7 y 12): hay
    que incluirlos en la generación.
 5. **Medir por evento**, no solo por ventana (error 11).
+6. **Medir en vivo encuentra lo que la evaluación offline no ve** (errores 18,
+   23 y 25): el costo de cómputo dentro de un controlador de un hilo, y que la
+   acción del defensor cambia los datos que mira.
+7. **Las métricas globales esconden agujeros por zonas** (error 24): un PR-AUC de
+   0,99 convivía con un 0 % de detección en los floods más rápidos.

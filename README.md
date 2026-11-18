@@ -92,3 +92,7 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 2.5 Análisis de errores + métricas por evento + gráficos (notebook 02) | ✅ |
 | 2.6 Modelos finales (cargan en el controller) + evaluación única en prueba | ✅ |
 | 2.7 LSTM (1.ª en D4 → elegida; exportada a numpy, corre en el controller) | ✅ |
+| 3.1–3.4 Motor, umbrales con margen, defensor en vivo en Ryu, bloqueo real | ✅ |
+| 3.5–3.6 Lotes nuevos (ataques más lentos) y ajuste de D4 (→ KNN) | ✅ |
+| 3.7 Evaluación del defensor en vivo: 93 % bloqueados, 0 falsos bloqueos | ✅ |
+| 3.8 Modo escenario (demo) | ⏳ |
