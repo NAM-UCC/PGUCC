@@ -2,7 +2,7 @@
 # Por defecto, el modelo de una vista es el que elige la regla de
 # pgucc/nucleo/seleccion.py (datos/modelos/<dataset>/anidado/seleccion.json).
 # Cada excepción va aquí, con la fecha, lo que elegía la regla y el motivo, y
-# se reporta en la tesis. Solo se pueden decidir ANTES de mirar el lote de prueba.
+# se reporta en el artículo. Solo se pueden decidir ANTES de mirar el lote de prueba.
 
 D1:
   modelo: HGB

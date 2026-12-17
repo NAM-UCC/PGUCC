@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+type: software
+title: "PGUCC: Closed-Loop Evaluation of Label Validity and Blocking Feedback in Machine-Learning DDoS Defence for Emulated SDN"
+abstract: >-
+  Reproducible SDN laboratory (Ryu, Mininet and Open vSwitch on Docker) that
+  generates a labeled dataset of normal and DDoS traffic on a spine-leaf
+  topology, trains and evaluates machine-learning detectors with
+  session-level validation, and defends the network from the controller.
+authors:
+  - given-names: "Nestor"
+    family-names: "Alzate Mejia"
+    email: "nestor.alzatem@campusucc.edu.co"
+    orcid: "https://orcid.org/0000-0003-3287-643X"
+    affiliation: "Faculty of Engineering, Cooperative University of Colombia"
+  - given-names: "Juan Jose"
+    family-names: "Mosquera Vivas"
+    orcid: "https://orcid.org/0009-0005-3419-1444"
+    affiliation: "Faculty of Engineering, Cooperative University of Colombia"
+  - given-names: "Jeison Mauricio"
+    family-names: "Nazarit Gomez"
+    orcid: "https://orcid.org/0009-0003-8522-589X"
+    affiliation: "Faculty of Engineering, Cooperative University of Colombia"
+repository-code: "https://github.com/NAM-UCC/pgucc"
+license: MIT
+keywords:
+  - software-defined networking
+  - DDoS detection
+  - machine learning
+  - Ryu
+  - Mininet
+  - network security

@@ -71,7 +71,7 @@ ajenos.
 | Escenarios | **Archivo YAML** (`escenarios/*.yaml`): qué ataque, quién, contra quién y en qué segundo. Reproducible. Nunca entra a un dataset |
 | Alcance | El área del proyecto es todo lo de las Partes 1 y 2 **más la integración de los modelos para que funcionen en vivo** (esta parte) |
 | Modelo de amenaza | Atacante dentro de la red, con su propio puerto de acceso; el defensor actúa solo sobre switches propios (§0.1). Los ataques desde Internet quedan como limitación |
-| Monitoreo visual | **No es parte de esta área.** Grafana y los paneles en vivo le corresponden a otra área del proyecto. Lo que sí queda aquí: `decisiones.jsonl` (de donde un panel puede leer) y el informe final (tablas y gráficos estáticos para la tesis) |
+| Monitoreo visual | **No es parte de esta área.** Grafana y los paneles en vivo le corresponden a otra área del proyecto. Lo que sí queda aquí: `decisiones.jsonl` (de donde un panel puede leer) y el informe final (tablas y gráficos estáticos) |
 
 ## 2. Cómo decide el defensor (motor)
 
@@ -139,7 +139,7 @@ Todo con intervalos por bootstrap de sesiones, y el lote de evaluación se mide
 | 3.4 | Bloqueo real (`OFPFlowMod` DROP por protocolo, temporal, reincidencia) | En una sesión corta: tras el bloqueo, el pcap de la víctima deja de recibir el ataque y el tráfico legítimo sigue. Al vencer, la regla desaparece sola |
 | 3.5 | `experimento_defensa.yaml` + lotes `ajuste` (6, se graban en modo observar) y `evaluacion` (10, en modo bloquear) | Planes con tasas más bajas, sin huellas compartidas con los lotes de la Parte 1. Lote de ajuste grabado |
 | 3.6 | Ajuste: KNN contra LSTM en D4 (reproducción sobre el lote de ajuste, con la regla de la sección 1) | Decisión escrita en `config/defensa.yaml` antes de grabar el lote de evaluación |
-| 3.7 | Evaluación del defensor (una vez) sobre el lote de evaluación | Tabla final: detección, bloqueo, mitigación y falsos bloqueos con IC. Gráficos estáticos para la tesis |
+| 3.7 | Evaluación del defensor (una vez) sobre el lote de evaluación | Tabla final: detección, bloqueo, mitigación y falsos bloqueos con IC. Gráficos estáticos |
 | 3.8 | Modo escenario (YAML) + 2–3 escenarios de demo | `pgucc escenario escenarios/demo_syn.yaml` reproduce la demo igual cada vez |
 
 ## 5.1 Resultado del 3.1 (2026-11-17)

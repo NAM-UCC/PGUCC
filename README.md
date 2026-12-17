@@ -2,17 +2,17 @@
 
 Laboratorio SDN (Ryu + Mininet + Open vSwitch, todo en Docker) para generar un
 dataset etiquetado de tráfico normal y de ataques DDoS, entrenar modelos de ML
-y defender la red desde el controlador. Proyecto de grado, Ingeniería de
-Sistemas, UCC Cali.
+y defender la red desde el controlador. Facultad de Ingeniería, Universidad
+Cooperativa de Colombia, Cali.
 
 Guía paso a paso con todos los comandos: [`GUIA.md`](GUIA.md).
 
 Se construye por partes. Parte 1 (datos): [`docs/PLAN_PARTE1.md`](docs/PLAN_PARTE1.md), terminada.
 Parte 2 (modelos): [`docs/PLAN_PARTE2.md`](docs/PLAN_PARTE2.md), construida.
-Parte 3 (defensor): [`docs/PLAN_PARTE3.md`](docs/PLAN_PARTE3.md), en aprobación.
+Parte 3 (defensor): [`docs/PLAN_PARTE3.md`](docs/PLAN_PARTE3.md), terminada.
 Arquitectura: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 Formato de los datos: [`docs/CONTRATO_DATOS.md`](docs/CONTRATO_DATOS.md).
-Errores, equivocaciones y hallazgos (para la tesis): [`docs/BITACORA_ERRORES.md`](docs/BITACORA_ERRORES.md).
+Errores, equivocaciones y hallazgos: [`docs/BITACORA_ERRORES.md`](docs/BITACORA_ERRORES.md).
 
 ## Requisitos
 
@@ -99,3 +99,15 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 | 3.5–3.6 Lotes nuevos (ataques más lentos) y ajuste de D4 (→ KNN) | ✅ |
 | 3.7 Evaluación del defensor en vivo: 93 % bloqueados, 0 falsos bloqueos | ✅ |
 | 3.8 Modo escenario: 3 demos en YAML (`pgucc escenario`) | ✅ |
+
+## Cómo citar
+
+Si usa este software, cítelo con los metadatos de [`CITATION.cff`](CITATION.cff)
+(botón *Cite this repository* de GitHub). Cite la versión con DOI que
+corresponda a los resultados que reproduce.
+
+## Licencia
+
+[MIT](LICENSE). `pgucc/ryu_apps/base_switch.py` y la lógica de reenvío de
+`pgucc/ryu_apps/reenvio.py` se basan en código de Maen Artimy, también bajo
+licencia MIT; su aviso de copyright se conserva en el archivo.
