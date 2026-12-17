@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata below."
 type: software
-title: "PGUCC: SDN laboratory for labeled DDoS dataset generation, machine-learning detection and controller-based defense"
+title: "PGUCC: Closed-Loop Evaluation of Label Validity and Blocking Feedback in Machine-Learning DDoS Defence for Emulated SDN"
 abstract: >-
   Reproducible SDN laboratory (Ryu, Mininet and Open vSwitch on Docker) that
   generates a labeled dataset of normal and DDoS traffic on a spine-leaf
