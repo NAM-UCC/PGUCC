@@ -21,7 +21,7 @@ authors:
     family-names: "Nazarit Gomez"
     orcid: "https://orcid.org/0009-0003-8522-589X"
     affiliation: "Faculty of Engineering, Cooperative University of Colombia"
-version: 1.0.1
+version: 1.0.2
 date-released: "2026-12-17"
 repository-code: "https://github.com/NAM-UCC/PGUCC"
 license: MIT
