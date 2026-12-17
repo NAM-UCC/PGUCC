@@ -1,5 +1,7 @@
 # PGUCC
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25341861.svg)](https://doi.org/10.5281/zenodo.25341861)
+
 Laboratorio SDN (Ryu + Mininet + Open vSwitch, todo en Docker) para generar un
 dataset etiquetado de tráfico normal y de ataques DDoS, entrenar modelos de ML
 y defender la red desde el controlador. Facultad de Ingeniería, Universidad
@@ -104,7 +106,8 @@ python3 -m pgucc topologia generar --spines 2 --leaves 3 --hosts-por-leaf 4 \
 
 Si usa este software, cítelo con los metadatos de [`CITATION.cff`](CITATION.cff)
 (botón *Cite this repository* de GitHub). Cite la versión con DOI que
-corresponda a los resultados que reproduce.
+corresponda a los resultados que reproduce. La versión del artículo es la
+1.0.2: [10.5281/zenodo.25341861](https://doi.org/10.5281/zenodo.25341861).
 
 ## Licencia
 

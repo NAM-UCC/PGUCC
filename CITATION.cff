@@ -22,6 +22,14 @@ authors:
     orcid: "https://orcid.org/0009-0003-8522-589X"
     affiliation: "Faculty of Engineering, Cooperative University of Colombia"
 version: 1.0.2
+doi: "10.5281/zenodo.25341861"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25341861"
+    description: "DOI de la versión 1.0.2, usada en el artículo"
+  - type: doi
+    value: "10.5281/zenodo.25341860"
+    description: "DOI concepto: apunta siempre a la versión más reciente"
 date-released: "2026-12-17"
 repository-code: "https://github.com/NAM-UCC/PGUCC"
 license: MIT
