@@ -8,7 +8,7 @@
 Para cada vista D1–D4 de `dataset-v1`, un **modelo ganador** guardado y listo
 para que el defensor lo cargue en la Parte 3. Además, la evidencia de que el
 ganador es **auténtico** (no hace trampa) y **efectivo** (detecta ataques reales
-con pocas falsas alarmas), lista para el documento de grado.
+con pocas falsas alarmas), lista para reportarla.
 
 ```
 datos/datasets/dataset-v1/D?_*.csv

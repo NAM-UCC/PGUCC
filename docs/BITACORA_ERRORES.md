@@ -2,8 +2,8 @@
 
 > Registro honesto de lo que salió mal o se corrigió durante el proyecto: qué
 > pasó, cómo se detectó, qué impacto tuvo, cómo se resolvió y qué se aprendió.
-> Sirve para la documentación de la tesis (capítulos de metodología,
-> limitaciones y lecciones aprendidas). Se actualiza en cada parte.
+> Sirve para documentar la metodología, las limitaciones y las lecciones
+> aprendidas. Se actualiza en cada parte.
 >
 > Incluye los errores propios del asistente (Claude), marcados como tales.
 
@@ -374,7 +374,7 @@ plan).
 
 ---
 
-## Lecciones generales para la tesis
+## Lecciones generales
 
 1. **Separar por sesión cambió todo.** El proyecto anterior mezclaba filas de
    una misma sesión entre entrenamiento y prueba. Aquí, una prueba con datos

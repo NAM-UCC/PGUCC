@@ -672,7 +672,7 @@ gráficos, cada uno con su explicación:
 
 Colores: azul = ganador, naranja = línea base, gris = otros modelos.
 
-**Como imágenes para la tesis:**
+**Como imágenes (PNG) para publicación:**
 ```bash
 ./lab trainer pgucc graficos
 ```
